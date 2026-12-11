@@ -1,5 +1,5 @@
-import logging
 from pathlib import Path
+from typing import Any
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, StateFilter
@@ -16,11 +16,12 @@ from aiogram.types import (
 )
 
 from bot.catalog import PRODUCTS
-from bot.order_store import format_order, save_order
+from bot.keyboards import main_menu_keyboard
+from bot.notifications import notify_admin
+from bot.order_store import save_order
 from bot.orders import InvalidOrder, PHONE_PATTERN, build_order
 
 router = Router()
-logger = logging.getLogger("coffee_bot.telegram_shop")
 _carts: dict[int, dict[str, int]] = {}
 
 
@@ -32,8 +33,21 @@ class CheckoutState(StatesGroup):
     note = State()
 
 
+@router.message(StateFilter(None), Command("menu"))
+@router.message(StateFilter(None), F.text == "🛒 Botda buyurtma")
+async def open_product_menu(message: Message) -> None:
+    customer = message.from_user
+    if customer is None:
+        return
+    cart = _carts.get(customer.id, {})
+    await message.answer(
+        "☕ <b>Qahvani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+        reply_markup=product_menu_keyboard(cart),
+    )
+
+
 def product_menu_keyboard(cart: dict[str, int]) -> InlineKeyboardMarkup:
-    rows = [
+    rows: list[list[Any]] = [
         [
             InlineKeyboardButton(
                 text=(
@@ -60,7 +74,7 @@ def cart_message_text(cart: dict[str, int]) -> str:
     if not cart:
         return "Savat hozircha bo'sh. Menyudan mahsulot tanlang."
 
-    lines = []
+    lines: list[str] = []
     total = 0
     for product_id, quantity in cart.items():
         product = PRODUCTS[product_id]
@@ -73,7 +87,7 @@ def cart_message_text(cart: dict[str, int]) -> str:
 
 
 def cart_keyboard(cart: dict[str, int]) -> InlineKeyboardMarkup:
-    rows = []
+    rows: list[list[Any]] = []
     for product_id in cart:
         name = PRODUCTS[product_id]["name"]
         rows.append(
@@ -96,9 +110,14 @@ def cart_keyboard(cart: dict[str, int]) -> InlineKeyboardMarkup:
 
 
 @router.message(Command("cancel"), StateFilter("*"))
-async def cancel_checkout(message: Message, state: FSMContext) -> None:
+async def cancel_checkout(
+    message: Message, state: FSMContext, webapp_url: str
+) -> None:
     await state.clear()
-    await message.answer("Buyurtma bekor qilindi.", reply_markup=ReplyKeyboardRemove())
+    await message.answer(
+        "Buyurtma bekor qilindi.",
+        reply_markup=main_menu_keyboard(webapp_url),
+    )
 
 
 @router.callback_query(F.data == "shop:menu")
@@ -114,6 +133,9 @@ async def show_product_menu(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("shop:add:"))
 async def add_product(callback: CallbackQuery) -> None:
+    if callback.data is None:
+        await callback.answer()
+        return
     product_id = callback.data.rsplit(":", 1)[-1]
     if product_id not in PRODUCTS:
         await callback.answer("Mahsulot topilmadi.", show_alert=True)
@@ -141,6 +163,9 @@ async def show_cart(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(("shop:inc:", "shop:dec:")))
 async def change_cart_quantity(callback: CallbackQuery) -> None:
+    if callback.data is None:
+        await callback.answer()
+        return
     action, product_id = callback.data.split(":")[1:]
     cart = _carts.get(callback.from_user.id, {})
     if product_id not in PRODUCTS or product_id not in cart:
@@ -178,6 +203,8 @@ async def begin_checkout(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(CheckoutState.name, F.text)
 async def receive_name(message: Message, state: FSMContext) -> None:
+    if message.text is None:
+        return
     name = message.text.strip()
     if not name or len(name) > 80:
         await message.answer("Ism 1 dan 80 belgigacha bo'lishi kerak. Qayta kiriting.")
@@ -189,6 +216,8 @@ async def receive_name(message: Message, state: FSMContext) -> None:
 
 @router.message(CheckoutState.phone, F.text)
 async def receive_phone(message: Message, state: FSMContext) -> None:
+    if message.text is None:
+        return
     phone = message.text.strip()
     if not PHONE_PATTERN.fullmatch(phone):
         await message.answer("Telefon raqam formati noto'g'ri. Masalan: +998 90 123 45 67")
@@ -231,6 +260,8 @@ async def receive_fulfillment(message: Message, state: FSMContext) -> None:
 
 @router.message(CheckoutState.address, F.text)
 async def receive_address(message: Message, state: FSMContext) -> None:
+    if message.text is None:
+        return
     address = message.text.strip()
     if not address or len(address) > 250:
         await message.answer("Manzilni 1 dan 250 belgigacha qilib qayta yuboring.")
@@ -254,11 +285,15 @@ async def finish_checkout(
     bot: Bot,
     database_path: Path,
     admin_chat_id: str,
+    webapp_url: str,
 ) -> None:
+    customer = message.from_user
+    if message.text is None or customer is None:
+        return
     note = "" if message.text.strip() == "Izohsiz" else message.text.strip()
-    cart = _carts.get(message.from_user.id, {})
+    cart = _carts.get(customer.id, {})
     data = await state.get_data()
-    payload = {
+    payload: dict[str, Any] = {
         "items": [
             {"id": product_id, "quantity": quantity}
             for product_id, quantity in cart.items()
@@ -270,7 +305,7 @@ async def finish_checkout(
         "note": note,
     }
     try:
-        order = build_order(payload, telegram_name=message.from_user.full_name)
+        order = build_order(payload, telegram_name=customer.full_name)
     except InvalidOrder as exc:
         await state.clear()
         await message.answer(
@@ -279,21 +314,21 @@ async def finish_checkout(
         )
         return
 
-    customer = message.from_user
     order_id = save_order(order, customer.id, customer.username or "", database_path)
-    if admin_chat_id:
-        try:
-            await bot.send_message(
-                int(admin_chat_id), format_order(order_id, order, customer.id)
-            )
-        except Exception:
-            logger.exception("Admin chatga #%s buyurtmani yuborib bo'lmadi", order_id)
+    admin_notified = await notify_admin(
+        bot, admin_chat_id, order_id, order, customer.id
+    )
 
     _carts.pop(customer.id, None)
     await state.clear()
-    await message.answer(
-        f"Buyurtmangiz qabul qilindi! Raqami: #{order_id}. "
-        f"Jami: {order.total:,} so'm. Tez orada siz bilan bog'lanamiz.\n\n"
-        "Yana buyurtma berish uchun /menu yuboring.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
+    if admin_notified:
+        response = (
+            f"Buyurtmangiz qabul qilindi! Raqami: #{order_id}. "
+            f"Jami: {order.total:,} so'm. Tez orada siz bilan bog'lanamiz."
+        )
+    else:
+        response = (
+            f"Buyurtma #{order_id} saqlandi, ammo admin'ga xabar yetkazilmadi. "
+            "Iltimos, do'kon bilan boshqa usulda bog'laning."
+        )
+    await message.answer(response, reply_markup=main_menu_keyboard(webapp_url))

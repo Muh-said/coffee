@@ -8,8 +8,6 @@ from urllib.parse import urlparse
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
     MenuButtonWebApp,
     Message,
     WebAppInfo,
@@ -17,8 +15,10 @@ from aiogram.types import (
 from aiohttp import web
 from dotenv import load_dotenv
 
+from bot.keyboards import main_menu_keyboard
+from bot.notifications import notify_admin
 from bot.orders import InvalidOrder, Order, build_order
-from bot.order_store import format_order, save_order
+from bot.order_store import save_order
 from bot.telegram_shop import router as shop_router
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,34 +37,17 @@ PORT = int(os.getenv("PORT", "8080"))
 DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "coffee_orders.sqlite3")))
 
 
-def webapp_keyboard() -> InlineKeyboardMarkup | None:
-    rows = [
-        [InlineKeyboardButton(text="🛒 Botda buyurtma", callback_data="shop:menu")]
-    ]
-    if not WEBAPP_URL or urlparse(WEBAPP_URL).scheme != "https":
-        return InlineKeyboardMarkup(inline_keyboard=rows)
-    rows.append(
-        [
-            InlineKeyboardButton(
-                text="Mini App",
-                web_app=WebAppInfo(url=WEBAPP_URL),
-            )
-        ]
-    )
-    return InlineKeyboardMarkup(
-        inline_keyboard=rows
-    )
-
-
 @router.message(CommandStart())
-@router.message(Command("menu"))
 async def show_menu(message: Message) -> None:
-    keyboard = webapp_keyboard()
-    if keyboard is None:
-        text = "Xush kelibsiz! Menyuni chatda oching yoki Mini App tugmasidan foydalaning."
-    else:
-        text = "Xush kelibsiz! Mahsulotlarni chatda tanlang yoki Mini App orqali buyurtma bering."
-    await message.answer(text, reply_markup=keyboard)
+    await message.answer(
+        "Xush kelibsiz! Buyurtma uchun quyidagi tugmalardan foydalaning.",
+        reply_markup=main_menu_keyboard(WEBAPP_URL),
+    )
+
+
+@router.message(Command("myid"))
+async def show_telegram_id(message: Message) -> None:
+    await message.answer(f"Telegram ID raqamingiz: {message.from_user.id}")
 
 
 @router.message(F.web_app_data)
@@ -82,18 +65,21 @@ async def receive_order(message: Message, bot: Bot) -> None:
 
     customer = message.from_user
     order_id = save_order(order, customer.id, customer.username or "")
-    if ADMIN_CHAT_ID:
-        try:
-            await bot.send_message(
-                int(ADMIN_CHAT_ID), format_order(order_id, order, customer.id)
-            )
-        except Exception:
-            logger.exception("Admin chatga #%s buyurtmani yuborib bo'lmadi", order_id)
-
-    await message.answer(
-        f"Buyurtmangiz qabul qilindi! Raqami: #{order_id}. "
-        f"Jami: {order.total:,} so'm. Tez orada siz bilan bog'lanamiz."
+    admin_notified = await notify_admin(
+        bot, ADMIN_CHAT_ID, order_id, order, customer.id
     )
+
+    if admin_notified:
+        response = (
+            f"Buyurtmangiz qabul qilindi! Raqami: #{order_id}. "
+            f"Jami: {order.total:,} so'm. Tez orada siz bilan bog'lanamiz."
+        )
+    else:
+        response = (
+            f"Buyurtma #{order_id} saqlandi, ammo admin'ga xabar yetkazilmadi. "
+            "Iltimos, do'kon bilan boshqa usulda bog'laning."
+        )
+    await message.answer(response)
 
 
 async def health(_request: web.Request) -> web.Response:
@@ -114,9 +100,20 @@ async def main() -> None:
     )
     if not BOT_TOKEN:
         raise SystemExit("BOT_TOKEN .env faylida ko'rsatilishi kerak.")
+    if not ADMIN_CHAT_ID:
+        logger.warning("ADMIN_CHAT_ID is empty; order notifications are disabled.")
+    else:
+        try:
+            int(ADMIN_CHAT_ID)
+        except ValueError:
+            logger.error("ADMIN_CHAT_ID must be a numeric Telegram chat ID.")
 
     bot = Bot(token=BOT_TOKEN)
-    dispatcher = Dispatcher(database_path=DATABASE_PATH, admin_chat_id=ADMIN_CHAT_ID)
+    dispatcher = Dispatcher(
+        database_path=DATABASE_PATH,
+        admin_chat_id=ADMIN_CHAT_ID,
+        webapp_url=WEBAPP_URL,
+    )
     dispatcher.include_routers(router, shop_router)
 
     app = web.Application()
