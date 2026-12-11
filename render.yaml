@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: coffee-telegram-bot
+    runtime: python
+    region: frankfurt
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m bot.main
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_CHAT_ID
+        sync: false
+      - key: DATABASE_PATH
+        value: /tmp/coffee_orders.sqlite3
