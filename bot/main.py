@@ -67,7 +67,10 @@ def validate_telegram_init_data(init_data: str) -> dict[str, Any]:
     if not hmac.compare_digest(calculated_hash, received_hash):
         raise InvalidInitData("Telegram imzosi noto'g'ri.")
 
-    auth_date = int(pairs.get("auth_date", "0"))
+    try:
+        auth_date = int(pairs.get("auth_date", "0"))
+    except (TypeError, ValueError) as exc:
+        raise InvalidInitData("Telegram sessiyasi yaroqsiz.") from exc
     if auth_date <= 0 or time.time() - auth_date > 86400:
         raise InvalidInitData("Telegram sessiyasi eskirgan.")
 
