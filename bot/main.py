@@ -1,10 +1,7 @@
 import asyncio
-import html
 import json
 import logging
 import os
-import sqlite3
-import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,6 +18,8 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from bot.orders import InvalidOrder, Order, build_order
+from bot.order_store import format_order, save_order
+from bot.telegram_shop import router as shop_router
 
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
@@ -39,17 +38,21 @@ DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "coffee_orders.sqlite
 
 
 def webapp_keyboard() -> InlineKeyboardMarkup | None:
+    rows = [
+        [InlineKeyboardButton(text="🛒 Botda buyurtma", callback_data="shop:menu")]
+    ]
     if not WEBAPP_URL or urlparse(WEBAPP_URL).scheme != "https":
-        return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="Menyuni ochish",
-                    web_app=WebAppInfo(url=WEBAPP_URL),
-                )
-            ]
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="Mini App",
+                web_app=WebAppInfo(url=WEBAPP_URL),
+            )
         ]
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=rows
     )
 
 
@@ -58,75 +61,10 @@ def webapp_keyboard() -> InlineKeyboardMarkup | None:
 async def show_menu(message: Message) -> None:
     keyboard = webapp_keyboard()
     if keyboard is None:
-        text = (
-            "Xush kelibsiz! Mini App tugmasini yoqish uchun .env faylida "
-            "WEBAPP_URL ga ommaviy HTTPS manzilini kiriting."
-        )
+        text = "Xush kelibsiz! Menyuni chatda oching yoki Mini App tugmasidan foydalaning."
     else:
-        text = "Xush kelibsiz! Menyudan tanlang, savatni to'ldiring va buyurtma bering."
+        text = "Xush kelibsiz! Mahsulotlarni chatda tanlang yoki Mini App orqali buyurtma bering."
     await message.answer(text, reply_markup=keyboard)
-
-
-def save_order(order: Order, telegram_id: int, username: str) -> str:
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    order_id = uuid.uuid4().hex[:8].upper()
-    with sqlite3.connect(DATABASE_PATH) as connection:
-        connection.execute(
-            """CREATE TABLE IF NOT EXISTS orders (
-                order_id TEXT PRIMARY KEY,
-                telegram_id INTEGER NOT NULL,
-                username TEXT NOT NULL,
-                customer_name TEXT NOT NULL,
-                phone TEXT NOT NULL,
-                fulfillment TEXT NOT NULL,
-                address TEXT NOT NULL,
-                note TEXT NOT NULL,
-                items_json TEXT NOT NULL,
-                total INTEGER NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )"""
-        )
-        connection.execute(
-            """INSERT INTO orders (
-                order_id, telegram_id, username, customer_name, phone,
-                fulfillment, address, note, items_json, total
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                order_id,
-                telegram_id,
-                username,
-                order.customer_name,
-                order.phone,
-                order.fulfillment,
-                order.address,
-                order.note,
-                json.dumps([line.__dict__ for line in order.lines], ensure_ascii=False),
-                order.total,
-            ),
-        )
-    return order_id
-
-
-def format_order(order_id: str, order: Order, telegram_id: int) -> str:
-    items = "\n".join(
-        f"• {html.escape(line.name)} × {line.quantity} = "
-        f"{line.unit_price * line.quantity:,} so'm"
-        for line in order.lines
-    )
-    fulfillment = "Yetkazib berish" if order.fulfillment == "delivery" else "Olib ketish"
-    details = [
-        f"☕ <b>Yangi buyurtma #{order_id}</b>",
-        f"Mijoz: {html.escape(order.customer_name)}",
-        f"Telefon: {html.escape(order.phone)}",
-        f"Telegram ID: <code>{telegram_id}</code>",
-        f"Turi: {fulfillment}",
-    ]
-    if order.address:
-        details.append(f"Manzil: {html.escape(order.address)}")
-    if order.note:
-        details.append(f"Izoh: {html.escape(order.note)}")
-    details.extend(["", items, "", f"<b>Jami: {order.total:,} so'm</b>"])
-    return "\n".join(details)
 
 
 @router.message(F.web_app_data)
@@ -178,8 +116,8 @@ async def main() -> None:
         raise SystemExit("BOT_TOKEN .env faylida ko'rsatilishi kerak.")
 
     bot = Bot(token=BOT_TOKEN)
-    dispatcher = Dispatcher()
-    dispatcher.include_router(router)
+    dispatcher = Dispatcher(database_path=DATABASE_PATH, admin_chat_id=ADMIN_CHAT_ID)
+    dispatcher.include_routers(router, shop_router)
 
     app = web.Application()
     app.router.add_get("/health", health)
@@ -192,7 +130,7 @@ async def main() -> None:
         try:
             await bot.set_chat_menu_button(
                 menu_button=MenuButtonWebApp(
-                    text="Coffee",
+                    text="Mini App",
                     web_app=WebAppInfo(url=WEBAPP_URL),
                 )
             )
