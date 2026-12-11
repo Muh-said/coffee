@@ -1,11 +1,15 @@
+import hashlib
+import hmac
+import time
 import unittest
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 from aiogram.types import WebAppInfo
 
 from bot.catalog import PRODUCTS
 from bot.keyboards import main_menu_keyboard
+from bot.main import InvalidInitData, validate_telegram_init_data
 from bot.notifications import notify_admin
 from bot.orders import build_order
 from bot.telegram_shop import cart_keyboard, cart_message_text, product_menu_keyboard
@@ -55,6 +59,65 @@ class TelegramShopKeyboardTests(unittest.TestCase):
         self.assertIn("shop:inc:latte", callback_data)
         self.assertIn("shop:dec:latte", callback_data)
         self.assertIn("shop:checkout", callback_data)
+
+
+class TelegramInitDataTests(unittest.TestCase):
+    def signed_init_data(self, token: str) -> str:
+        pairs = {
+            "auth_date": str(int(time.time())),
+            "user": '{"id":9001,"first_name":"Admin"}',
+        }
+        data_check_string = "\n".join(
+            f"{key}={value}" for key, value in sorted(pairs.items())
+        )
+        secret_key = hmac.new(
+            b"WebAppData", token.encode("utf-8"), hashlib.sha256
+        ).digest()
+        pairs["hash"] = hmac.new(
+            secret_key,
+            data_check_string.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        return "&".join(f"{key}={value}" for key, value in pairs.items())
+
+    def test_valid_init_data_returns_telegram_user(self):
+        import bot.main as main_module
+
+        original = main_module.BOT_TOKEN
+        main_module.BOT_TOKEN = "123456:test-token"
+        try:
+            user: dict[str, Any] = validate_telegram_init_data(
+                self.signed_init_data("123456:test-token")
+            )
+        finally:
+            main_module.BOT_TOKEN = original
+
+        self.assertEqual(user["id"], 9001)
+
+    def test_rejected_when_hash_is_tampered(self):
+        import bot.main as main_module
+
+        original = main_module.BOT_TOKEN
+        main_module.BOT_TOKEN = "123456:test-token"
+        try:
+            init_data = self.signed_init_data("123456:test-token")
+            with self.assertRaises(InvalidInitData):
+                validate_telegram_init_data(init_data[:-1] + "0")
+        finally:
+            main_module.BOT_TOKEN = original
+
+
+class MiniAppFrontendTests(unittest.TestCase):
+    def test_submit_uses_api_not_send_data(self):
+        from pathlib import Path
+
+        app_js = (
+            Path(__file__).resolve().parents[1] / "webapp" / "app.js"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('fetch("/api/orders"', app_js)
+        self.assertIn("X-Telegram-Init-Data", app_js)
+        self.assertNotIn("telegram.sendData", app_js)
 
 
 class AdminNotificationTests(unittest.IsolatedAsyncioTestCase):

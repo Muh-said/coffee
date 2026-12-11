@@ -1,9 +1,13 @@
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import os
+import time
 from pathlib import Path
-from urllib.parse import urlparse
+from typing import Any
+from urllib.parse import parse_qsl, urlparse
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
@@ -37,6 +41,46 @@ PORT = int(os.getenv("PORT", "8080"))
 DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "coffee_orders.sqlite3")))
 
 
+class InvalidInitData(ValueError):
+    pass
+
+
+def validate_telegram_init_data(init_data: str) -> dict[str, Any]:
+    if not BOT_TOKEN:
+        raise InvalidInitData("BOT_TOKEN sozlanmagan.")
+
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = pairs.pop("hash", "")
+    if not received_hash:
+        raise InvalidInitData("Telegram imzosi topilmadi.")
+
+    data_check_string = "\n".join(
+        f"{key}={value}" for key, value in sorted(pairs.items())
+    )
+    secret_key = hmac.new(
+        b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256
+    ).digest()
+    calculated_hash = hmac.new(
+        secret_key, data_check_string.encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(calculated_hash, received_hash):
+        raise InvalidInitData("Telegram imzosi noto'g'ri.")
+
+    auth_date = int(pairs.get("auth_date", "0"))
+    if auth_date <= 0 or time.time() - auth_date > 86400:
+        raise InvalidInitData("Telegram sessiyasi eskirgan.")
+
+    try:
+        user = json.loads(pairs.get("user", "{}"))
+    except json.JSONDecodeError as exc:
+        raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.") from exc
+
+    if not isinstance(user, dict) or not isinstance(user.get("id"), int):
+        raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.")
+    return user
+
+
 @router.message(CommandStart())
 async def show_menu(message: Message) -> None:
     await message.answer(
@@ -48,6 +92,31 @@ async def show_menu(message: Message) -> None:
 @router.message(Command("myid"))
 async def show_telegram_id(message: Message) -> None:
     await message.answer(f"Telegram ID raqamingiz: {message.from_user.id}")
+
+
+async def save_and_notify_order(
+    bot: Bot,
+    payload: dict,
+    telegram_user: dict,
+) -> tuple[str, int, bool]:
+    telegram_id = telegram_user["id"]
+    telegram_name = " ".join(
+        value for value in (
+            telegram_user.get("first_name", ""),
+            telegram_user.get("last_name", ""),
+        ) if value
+    )
+    order = build_order(payload, telegram_name=telegram_name)
+    order_id = save_order(
+        order,
+        telegram_id,
+        telegram_user.get("username", ""),
+        DATABASE_PATH,
+    )
+    admin_notified = await notify_admin(
+        bot, ADMIN_CHAT_ID, order_id, order, telegram_id
+    )
+    return order_id, order.total, admin_notified
 
 
 @router.message(F.web_app_data)
@@ -64,7 +133,12 @@ async def receive_order(message: Message, bot: Bot) -> None:
         return
 
     customer = message.from_user
-    order_id = save_order(order, customer.id, customer.username or "")
+    order_id = save_order(
+        order,
+        customer.id,
+        customer.username or "",
+        DATABASE_PATH,
+    )
     admin_notified = await notify_admin(
         bot, ADMIN_CHAT_ID, order_id, order, customer.id
     )
@@ -84,6 +158,33 @@ async def receive_order(message: Message, bot: Bot) -> None:
 
 async def health(_request: web.Request) -> web.Response:
     return web.json_response({"status": "ok", "service": "coffee_bot"})
+
+
+async def api_create_order(request: web.Request) -> web.Response:
+    bot = request.app["bot"]
+    try:
+        payload = await request.json()
+        init_data = request.headers.get("X-Telegram-Init-Data", "")
+        telegram_user = validate_telegram_init_data(init_data)
+        order_id, total, admin_status = await save_and_notify_order(
+            bot, payload, telegram_user
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "order_id": order_id,
+                "total": total,
+                "admin_notified": admin_status,
+            }
+        )
+    except (InvalidInitData, InvalidOrder, json.JSONDecodeError) as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+    except Exception:
+        logger.exception("Mini App buyurtmasini qabul qilib bo'lmadi")
+        return web.json_response(
+            {"ok": False, "error": "Buyurtmani saqlab bo'lmadi. Qayta urinib ko'ring."},
+            status=500,
+        )
 
 
 async def serve_webapp(runner: web.AppRunner) -> None:
@@ -117,7 +218,9 @@ async def main() -> None:
     dispatcher.include_routers(router, shop_router)
 
     app = web.Application()
+    app["bot"] = bot
     app.router.add_get("/health", health)
+    app.router.add_post("/api/orders", api_create_order)
     app.router.add_static("/assets/", ROOT / "webapp", show_index=False)
     app.router.add_get("/", lambda _request: web.FileResponse(ROOT / "webapp" / "index.html"))
     runner = web.AppRunner(app)

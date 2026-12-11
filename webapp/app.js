@@ -117,7 +117,7 @@ document.querySelectorAll('input[name="fulfillment"]').forEach((input) => {
   });
 });
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!form.reportValidity() || !totalCount()) return;
   const data = new FormData(form);
@@ -140,8 +140,44 @@ form.addEventListener("submit", (event) => {
   }
   const submit = form.querySelector(".submit-order");
   submit.disabled = true;
-  telegram.HapticFeedback?.notificationOccurred("success");
-  telegram.sendData(JSON.stringify(payload));
+  submit.querySelector("span").textContent = "Yuborilmoqda...";
+
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Telegram-Init-Data": telegram.initData,
+      },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || "Buyurtmani yuborib bo'lmadi.");
+    }
+
+    Object.keys(cart).forEach((id) => delete cart[id]);
+    saveCart();
+    renderProducts();
+    renderCart();
+    closeCheckout();
+    telegram.HapticFeedback?.notificationOccurred("success");
+    telegram.showAlert?.(
+      `Buyurtma qabul qilindi! Raqami: #${result.order_id}. Jami: ${money(result.total)}.`,
+      () => telegram.close?.(),
+    );
+    if (!telegram.showAlert) {
+      showToast(`Buyurtma qabul qilindi! Raqami: #${result.order_id}.`);
+      telegram.close?.();
+    }
+  } catch (error) {
+    telegram.HapticFeedback?.notificationOccurred("error");
+    showToast(error.message || "Buyurtmani yuborib bo'lmadi.");
+  } finally {
+    submit.disabled = false;
+    submit.querySelector("span").textContent = "Buyurtma berish";
+  }
 });
 
 window.Telegram?.WebApp?.ready();
