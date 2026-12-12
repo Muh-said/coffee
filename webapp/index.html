@@ -73,6 +73,10 @@
             <label class="fulfillment-option selected"><input type="radio" name="fulfillment" value="pickup" checked><span>O‘zim olib ketaman</span></label>
             <label class="fulfillment-option"><input type="radio" name="fulfillment" value="delivery"><span>Yetkazib berish</span></label>
           </div></fieldset>
+          <fieldset class="payment-field"><legend class="field-label">To‘lov usuli</legend><div class="payment-options">
+            <label class="payment-option selected"><input type="radio" name="payment_method" value="on_receipt" checked><span>Qabul qilganda</span><small>Naqd yoki terminal</small></label>
+            <label class="payment-option unavailable" aria-disabled="true" title="Click to‘lovi API ulangandan keyin faollashadi"><input type="radio" name="payment_method" value="click" disabled><span>Click</span><small>Tez orada</small></label>
+          </div></fieldset>
           <div id="address-wrap" hidden><label class="field-label" for="customer-address">Yetkazib berish manzili</label><textarea id="customer-address" name="address" rows="2" maxlength="250" placeholder="Ko‘cha, uy va mo‘ljal"></textarea></div>
           <label class="field-label" for="order-note">Izoh <span class="optional">ixtiyoriy</span></label>
           <textarea id="order-note" name="note" rows="2" maxlength="300" placeholder="Masalan: shakarsiz bo‘lsin"></textarea>

@@ -16,6 +16,7 @@ from aiogram.types import (
 )
 
 from bot.catalog import PRODUCTS
+from bot.google_sheets import sync_order_reports
 from bot.keyboards import main_menu_keyboard
 from bot.notifications import notify_admin
 from bot.order_store import save_order
@@ -315,6 +316,7 @@ async def finish_checkout(
         return
 
     order_id = save_order(order, customer.id, customer.username or "", database_path)
+    await sync_order_reports(database_path)
     admin_notified = await notify_admin(
         bot, admin_chat_id, order_id, order, customer.id
     )

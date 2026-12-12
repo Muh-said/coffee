@@ -2,6 +2,7 @@ import html
 import json
 import sqlite3
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 from bot.orders import Order
@@ -15,7 +16,7 @@ def save_order(
 ) -> str:
     database_path.parent.mkdir(parents=True, exist_ok=True)
     order_id = uuid.uuid4().hex[:8].upper()
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection, connection:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS orders (
                 order_id TEXT PRIMARY KEY,
@@ -28,9 +29,17 @@ def save_order(
                 note TEXT NOT NULL,
                 items_json TEXT NOT NULL,
                 total INTEGER NOT NULL,
+                sheet_synced INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(orders)")
+        }
+        if "sheet_synced" not in columns:
+            connection.execute(
+                "ALTER TABLE orders ADD COLUMN sheet_synced INTEGER NOT NULL DEFAULT 0"
+            )
         connection.execute(
             """INSERT INTO orders (
                 order_id, telegram_id, username, customer_name, phone,

@@ -14,3 +14,7 @@ services:
         sync: false
       - key: DATABASE_PATH
         value: /tmp/coffee_orders.sqlite3
+      - key: SHEET_ID
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false

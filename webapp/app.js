@@ -63,7 +63,6 @@ function renderCart() {
 
 function update() {
   saveCart();
-  renderProducts();
   renderCart();
 }
 
@@ -81,6 +80,8 @@ grid.addEventListener("click", (event) => {
   const id = button.dataset.add;
   cart[id] = Math.min((cart[id] || 0) + 1, 20);
   update();
+  button.classList.add("in-cart");
+  button.innerHTML = `<span class="action-plus" aria-hidden="true">✓</span> ${cart[id]} ta savatda`;
   window.Telegram?.WebApp?.HapticFeedback?.impactOccurred("light");
 });
 
@@ -180,7 +181,19 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-window.Telegram?.WebApp?.ready();
-window.Telegram?.WebApp?.expand();
+const telegramWebApp = window.Telegram?.WebApp;
+const systemColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyColorScheme() {
+  const scheme = telegramWebApp?.colorScheme || (systemColorScheme.matches ? "dark" : "light");
+  document.documentElement.dataset.theme = scheme;
+  document.querySelector('meta[name="theme-color"]').content = scheme === "dark" ? "#191c19" : "#f6f3eb";
+}
+
+applyColorScheme();
+telegramWebApp?.onEvent?.("themeChanged", applyColorScheme);
+systemColorScheme.addEventListener?.("change", applyColorScheme);
+telegramWebApp?.ready();
+telegramWebApp?.expand();
 renderProducts("all");
 renderCart();

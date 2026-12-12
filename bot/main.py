@@ -6,7 +6,8 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
 from urllib.parse import parse_qsl, urlparse
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -20,8 +21,9 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from bot.keyboards import main_menu_keyboard
+from bot.google_sheets import retry_pending_order_reports, sync_order_reports
 from bot.notifications import notify_admin
-from bot.orders import InvalidOrder, Order, build_order
+from bot.orders import InvalidOrder, build_order
 from bot.order_store import save_order
 from bot.telegram_shop import router as shop_router
 
@@ -75,11 +77,15 @@ def validate_telegram_init_data(init_data: str) -> dict[str, Any]:
         raise InvalidInitData("Telegram sessiyasi eskirgan.")
 
     try:
-        user = json.loads(pairs.get("user", "{}"))
+        parsed_user: Any = json.loads(pairs.get("user", "{}"))
     except json.JSONDecodeError as exc:
         raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.") from exc
 
-    if not isinstance(user, dict) or not isinstance(user.get("id"), int):
+    if not isinstance(parsed_user, dict):
+        raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.")
+    user: dict[str, Any] = cast(dict[str, Any], parsed_user)
+    user_id = user.get("id")
+    if isinstance(user_id, bool) or not isinstance(user_id, int):
         raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.")
     return user
 
@@ -94,28 +100,38 @@ async def show_menu(message: Message) -> None:
 
 @router.message(Command("myid"))
 async def show_telegram_id(message: Message) -> None:
-    await message.answer(f"Telegram ID raqamingiz: {message.from_user.id}")
+    customer = message.from_user
+    if customer is None:
+        return
+    await message.answer(f"Telegram ID raqamingiz: {customer.id}")
 
 
 async def save_and_notify_order(
     bot: Bot,
-    payload: dict,
-    telegram_user: dict,
+    payload: dict[str, Any],
+    telegram_user: dict[str, Any],
 ) -> tuple[str, int, bool]:
-    telegram_id = telegram_user["id"]
+    telegram_id = telegram_user.get("id")
+    if isinstance(telegram_id, bool) or not isinstance(telegram_id, int):
+        raise InvalidInitData("Telegram foydalanuvchisi aniqlanmadi.")
+    first_name = telegram_user.get("first_name", "")
+    last_name = telegram_user.get("last_name", "")
     telegram_name = " ".join(
-        value for value in (
-            telegram_user.get("first_name", ""),
-            telegram_user.get("last_name", ""),
-        ) if value
+        value
+        for value in (first_name, last_name)
+        if isinstance(value, str) and value
     )
+    username = telegram_user.get("username", "")
+    if not isinstance(username, str):
+        username = ""
     order = build_order(payload, telegram_name=telegram_name)
     order_id = save_order(
         order,
         telegram_id,
-        telegram_user.get("username", ""),
+        username,
         DATABASE_PATH,
     )
+    await sync_order_reports(DATABASE_PATH)
     admin_notified = await notify_admin(
         bot, ADMIN_CHAT_ID, order_id, order, telegram_id
     )
@@ -124,24 +140,26 @@ async def save_and_notify_order(
 
 @router.message(F.web_app_data)
 async def receive_order(message: Message, bot: Bot) -> None:
+    customer = message.from_user
+    web_app_data = message.web_app_data
+    if customer is None or web_app_data is None:
+        return
     try:
-        raw_data = message.web_app_data.data
+        raw_data = web_app_data.data
         if len(raw_data) > 4096:
             raise InvalidOrder("Buyurtma ma'lumotlari juda katta.")
         payload = json.loads(raw_data)
-        customer = message.from_user
         order = build_order(payload, telegram_name=customer.full_name)
     except (json.JSONDecodeError, InvalidOrder) as exc:
         await message.answer(str(exc) or "Buyurtmani tekshirib qayta yuboring.")
         return
-
-    customer = message.from_user
     order_id = save_order(
         order,
         customer.id,
         customer.username or "",
         DATABASE_PATH,
     )
+    await sync_order_reports(DATABASE_PATH)
     admin_notified = await notify_admin(
         bot, ADMIN_CHAT_ID, order_id, order, customer.id
     )
@@ -159,8 +177,14 @@ async def receive_order(message: Message, bot: Bot) -> None:
     await message.answer(response)
 
 
-async def health(_request: web.Request) -> web.Response:
-    return web.json_response({"status": "ok", "service": "coffee_bot"})
+async def health(request: web.Request) -> web.Response:
+    return web.json_response(
+        {"status": "ok", "service": request.app["service_name"]}
+    )
+
+
+async def index(request: web.Request) -> web.FileResponse:
+    return web.FileResponse(request.app["index_path"])
 
 
 async def api_create_order(request: web.Request) -> web.Response:
@@ -211,6 +235,13 @@ async def main() -> None:
             int(ADMIN_CHAT_ID)
         except ValueError:
             logger.error("ADMIN_CHAT_ID must be a numeric Telegram chat ID.")
+    if os.getenv("SHEET_ID", "").strip() and not (
+        os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    ):
+        logger.warning(
+            "SHEET_ID is configured, but Google service-account credentials are missing."
+        )
 
     bot = Bot(token=BOT_TOKEN)
     dispatcher = Dispatcher(
@@ -222,12 +253,17 @@ async def main() -> None:
 
     app = web.Application()
     app["bot"] = bot
+    app["service_name"] = "coffee_bot"
+    app["index_path"] = ROOT / "webapp" / "index.html"
     app.router.add_get("/health", health)
     app.router.add_post("/api/orders", api_create_order)
     app.router.add_static("/assets/", ROOT / "webapp", show_index=False)
-    app.router.add_get("/", lambda _request: web.FileResponse(ROOT / "webapp" / "index.html"))
+    app.router.add_get("/", index)
     runner = web.AppRunner(app)
     await serve_webapp(runner)
+    sheets_retry_task = asyncio.create_task(
+        retry_pending_order_reports(DATABASE_PATH)
+    )
 
     if WEBAPP_URL and urlparse(WEBAPP_URL).scheme == "https":
         try:
@@ -244,8 +280,14 @@ async def main() -> None:
 
     try:
         await bot.delete_webhook(drop_pending_updates=False)
-        await dispatcher.start_polling(bot)
+        polling_runner = cast(
+            Callable[..., Awaitable[None]],
+            getattr(dispatcher, "start_polling"),
+        )
+        await polling_runner(bot)
     finally:
+        sheets_retry_task.cancel()
+        await asyncio.gather(sheets_retry_task, return_exceptions=True)
         await runner.cleanup()
         await bot.session.close()
 
