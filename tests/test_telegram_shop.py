@@ -9,13 +9,19 @@ from aiogram.types import WebAppInfo
 
 from bot.catalog import PRODUCTS
 from bot.keyboards import main_menu_keyboard
-from bot.main import InvalidInitData, validate_telegram_init_data
+from bot.main import InvalidInitData, validate_telegram_init_data, version_webapp_url
 from bot.notifications import notify_admin
 from bot.orders import build_order
 from bot.telegram_shop import cart_keyboard, cart_message_text, product_menu_keyboard
 
 
 class TelegramShopKeyboardTests(unittest.TestCase):
+    def test_webapp_url_busts_telegram_cache_and_preserves_existing_query(self):
+        self.assertEqual(
+            version_webapp_url("https://coffee.example.uz/?source=bot&ui=old"),
+            "https://coffee.example.uz/?source=bot&ui=coffee-ui-3",
+        )
+
     def test_persistent_main_keyboard_has_chat_order_and_mini_app_buttons(self):
         keyboard = main_menu_keyboard("https://coffee.example.uz")
         buttons = keyboard.keyboard[0]

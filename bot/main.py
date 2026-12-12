@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
@@ -33,7 +33,7 @@ logger = logging.getLogger("coffee_bot")
 router = Router()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip() or (
+WEBAPP_BASE_URL = os.getenv("WEBAPP_URL", "").strip() or (
     f"https://{os.getenv('RENDER_EXTERNAL_HOSTNAME', '').strip()}"
     if os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
     else ""
@@ -41,6 +41,22 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip() or (
 ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "").strip()
 PORT = int(os.getenv("PORT", "8080"))
 DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "coffee_orders.sqlite3")))
+
+
+def version_webapp_url(url: str) -> str:
+    if not url:
+        return ""
+    parsed_url = urlsplit(url)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed_url.query, keep_blank_values=True)
+        if key != "ui"
+    ]
+    query.append(("ui", "coffee-ui-3"))
+    return urlunsplit(parsed_url._replace(query=urlencode(query)))
+
+
+WEBAPP_URL = version_webapp_url(WEBAPP_BASE_URL)
 
 
 class InvalidInitData(ValueError):
