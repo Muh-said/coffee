@@ -145,7 +145,8 @@ def _ensure_report_tabs(session: Any, spreadsheet_id: str) -> None:
 
 
 def _range_path(title: str) -> str:
-    cell_range = f"'{title}'!A:F"
+    last_column = chr(ord("A") + len(REPORT_HEADERS[title]) - 1)
+    cell_range = f"'{title}'!A:{last_column}"
     return f"/values/{quote(cell_range, safe='')}"
 
 

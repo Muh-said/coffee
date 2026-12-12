@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import unquote
 from unittest.mock import Mock
 
-from bot.google_sheets import REPORT_HEADERS, build_report_rows, sync_pending_orders
+from bot.google_sheets import REPORT_HEADERS, _range_path, build_report_rows, sync_pending_orders
 from bot.order_store import save_order
 from bot.orders import build_order
 
@@ -69,9 +69,15 @@ class GoogleSheetsSyncTests(unittest.TestCase):
         )
 
         self.assertEqual(rows["Kunlik hisobot"][0], "ORDER1")
+        self.assertEqual(rows["Kunlik hisobot"][1], "12.12.2026 08:47:00")
         self.assertEqual(rows["Kunlik hisobot"][2:], [30000, "Ali", "+998 90 123 45 67"])
         self.assertEqual(rows["Haftalik hisobot"][1], "2026-W50")
         self.assertEqual(rows["Oylik hisobot"][1], "2026-12")
+
+    def test_report_ranges_include_every_header_column(self):
+        for title, headers in REPORT_HEADERS.items():
+            expected_column = chr(ord("A") + len(headers) - 1)
+            self.assertTrue(_range_path(title).endswith(f"A%3A{expected_column}"))
 
     def test_partial_failure_retries_without_duplicate_rows(self):
         session = FakeSheetsSession()

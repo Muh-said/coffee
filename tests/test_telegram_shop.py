@@ -19,7 +19,7 @@ class TelegramShopKeyboardTests(unittest.TestCase):
     def test_webapp_url_busts_telegram_cache_and_preserves_existing_query(self):
         self.assertEqual(
             version_webapp_url("https://coffee.example.uz/?source=bot&ui=old"),
-            "https://coffee.example.uz/?source=bot&ui=coffee-ui-3",
+            "https://coffee.example.uz/?source=bot&ui=coffee-ui-4",
         )
 
     def test_persistent_main_keyboard_has_chat_order_and_mini_app_buttons(self):

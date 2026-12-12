@@ -13,7 +13,49 @@ const cartBar = document.querySelector("#cart-bar");
 const overlay = document.querySelector("#overlay");
 const form = document.querySelector("#checkout-form");
 const cart = loadCart();
+const telegramWebApp = window.Telegram?.WebApp;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let toastTimer;
+let closeTimer;
+
+const ICONS = {
+  plus: [[12, 5, 12, 19], [5, 12, 19, 12]],
+  minus: [[9, 12, 15, 12], [5, 12, 19, 12]],
+  check: [[5, 12.5, 10, 17.5], [10, 17.5, 19.5, 7]],
+};
+const MORPH_MS = 90;
+
+function drawIcon(svg, coordinates) {
+  svg.querySelectorAll("path").forEach((path, index) => {
+    const [x1, y1, x2, y2] = coordinates[index];
+    path.setAttribute("d", `M${x1} ${y1}L${x2} ${y2}`);
+  });
+  svg._coordinates = coordinates;
+}
+
+function setIcon(svg, name, animate = true) {
+  const target = ICONS[name];
+  if (!svg || !target) return;
+  const from = svg._coordinates;
+  cancelAnimationFrame(svg._animationFrame);
+  if (!from || !animate || reduceMotion) return drawIcon(svg, target);
+  const start = performance.now();
+  const step = (now) => {
+    const progress = Math.min((now - start) / MORPH_MS, 1);
+    const eased = 1 - (1 - progress) ** 3;
+    drawIcon(svg, target.map((segment, index) => segment.map(
+      (value, point) => from[index][point] + (value - from[index][point]) * eased,
+    )));
+    if (progress < 1) svg._animationFrame = requestAnimationFrame(step);
+  };
+  svg._animationFrame = requestAnimationFrame(step);
+}
+
+const iconSvg = (name) => `<svg class="ico" data-icon="${name}" viewBox="0 0 24 24" aria-hidden="true"><path/><path/></svg>`;
+
+function initIcons(root = document) {
+  root.querySelectorAll("svg.ico[data-icon]").forEach((svg) => setIcon(svg, svg.dataset.icon, false));
+}
 
 function loadCart() {
   try {
@@ -25,7 +67,7 @@ function loadCart() {
 }
 
 function saveCart() {
-  localStorage.setItem("coffee-cart", JSON.stringify(cart));
+  try { localStorage.setItem("coffee-cart", JSON.stringify(cart)); } catch { /* storage may be unavailable */ }
 }
 
 function totalCount() {
@@ -37,33 +79,87 @@ function totalPrice() {
 }
 
 function renderProducts(category = document.querySelector(".category.active")?.dataset.category || "all") {
-  const visible = PRODUCTS.filter((product) => category === "all" || product.category === category);
-  grid.innerHTML = visible.map((product, index) => {
-    const quantity = cart[product.id] || 0;
-    return `<article class="product-card" style="animation-delay:${index * 45}ms">
-      <div class="product-photo"><img src="${product.image}" alt="${product.name}" loading="lazy"><span class="product-category">${product.label}</span></div>
-      <div class="product-info"><div class="product-title-row"><h3 class="product-title">${product.name}</h3><span class="product-price">${money(product.price)}</span></div>
-      <p class="product-description">${product.description}</p>
-      <button class="product-action ${quantity ? "in-cart" : ""}" type="button" data-add="${product.id}">${quantity ? `${quantity} ta savatda` : '<span class="action-plus" aria-hidden="true">+</span> Savatga qo‘shish'}</button></div>
-    </article>`;
-  }).join("");
+  if (!grid.dataset.rendered) {
+    grid.innerHTML = PRODUCTS.map((product, index) => `
+      <article class="product-card" data-category="${product.category}" style="animation-delay:${index * 45}ms">
+        <div class="product-photo"><img src="${product.image}" alt="${product.name}" loading="lazy" decoding="async"><span class="product-category">${product.label}</span></div>
+        <div class="product-info"><div class="product-title-row"><h3 class="product-title">${product.name}</h3><span class="product-price">${money(product.price)}</span></div>
+        <p class="product-description">${product.description}</p>
+        <button class="product-action" type="button" data-add="${product.id}" aria-pressed="false">${iconSvg("plus")}<span class="action-label">Savatga qo‘shish</span></button></div>
+      </article>`).join("");
+    grid.dataset.rendered = "true";
+    initIcons(grid);
+    PRODUCTS.forEach((product) => renderControl(product.id, false));
+  }
+
+  let visible = 0;
+  grid.querySelectorAll(".product-card").forEach((card) => {
+    const show = category === "all" || card.dataset.category === category;
+    if (show && card.hidden) {
+      card.hidden = false;
+      card.classList.remove("entering");
+      void card.offsetWidth;
+      card.classList.add("entering");
+    } else if (!show) {
+      card.hidden = true;
+    }
+    if (show) visible += 1;
+  });
+  document.querySelector(".menu-count").textContent = `${visible} ta ichimlik`;
 }
 
 function renderCart() {
   const count = totalCount();
-  cartBar.hidden = count === 0;
+  cartBar.hidden = count === 0 || !overlay.hidden;
   document.querySelector("#cart-count").textContent = count;
   document.querySelector("#cart-total").textContent = money(totalPrice());
   document.querySelector("#checkout-total").textContent = money(totalPrice());
   document.querySelector("#submit-total").textContent = money(totalPrice());
-  document.querySelector("#checkout-items").innerHTML = PRODUCTS.filter((product) => cart[product.id]).map((product) =>
-    `<div class="checkout-line"><span>${product.name} × ${cart[product.id]}</span><strong>${money(product.price * cart[product.id])}</strong></div>`,
-  ).join("");
+  renderSheetLines();
 }
 
-function update() {
+function renderSheetLines() {
+  const box = document.querySelector("#checkout-items");
+  const ids = PRODUCTS.filter((product) => cart[product.id]).map((product) => product.id);
+  box.querySelectorAll("[data-line]").forEach((line) => {
+    if (!ids.includes(line.dataset.line)) line.remove();
+  });
+  ids.forEach((id) => {
+    const product = PRODUCTS.find((item) => item.id === id);
+    let line = box.querySelector(`[data-line="${id}"]`);
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "checkout-line";
+      line.dataset.line = id;
+      line.innerHTML = `<div class="line-name">${product.name}<small>${money(product.price)}</small></div>
+        <div class="stepper"><button type="button" data-dec="${id}" aria-label="Kamaytirish">${iconSvg("minus")}</button><output></output><button type="button" data-inc="${id}" aria-label="Ko‘paytirish">${iconSvg("plus")}</button></div>
+        <strong class="line-total"></strong>`;
+      box.appendChild(line);
+      initIcons(line);
+    }
+    line.querySelector("output").textContent = cart[id];
+    line.querySelector(".line-total").textContent = money(product.price * cart[id]);
+  });
+}
+
+function renderControl(id, animate = true) {
+  const button = grid.querySelector(`[data-add="${id}"]`);
+  if (!button) return;
+  const quantity = cart[id] || 0;
+  button.classList.toggle("in-cart", quantity > 0);
+  button.setAttribute("aria-pressed", String(quantity > 0));
+  button.querySelector(".action-label").textContent = quantity ? `${quantity} ta savatda` : "Savatga qo‘shish";
+  setIcon(button.querySelector("svg.ico"), quantity ? "check" : "plus", animate);
+}
+
+function setQuantity(id, quantity) {
+  const next = Math.max(0, Math.min(20, quantity));
+  if (next === (cart[id] || 0)) return;
+  if (next) cart[id] = next; else delete cart[id];
   saveCart();
+  renderControl(id);
   renderCart();
+  telegramWebApp?.HapticFeedback?.impactOccurred?.("light");
 }
 
 function showToast(message) {
@@ -74,15 +170,17 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2400);
 }
 
-grid.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-add]");
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-add],[data-inc],[data-dec]");
   if (!button) return;
-  const id = button.dataset.add;
-  cart[id] = Math.min((cart[id] || 0) + 1, 20);
-  update();
-  button.classList.add("in-cart");
-  button.innerHTML = `<span class="action-plus" aria-hidden="true">✓</span> ${cart[id]} ta savatda`;
-  window.Telegram?.WebApp?.HapticFeedback?.impactOccurred("light");
+  event.preventDefault();
+  const { add, inc, dec } = button.dataset;
+  if (add) setQuantity(add, (cart[add] || 0) + 1);
+  if (inc) setQuantity(inc, (cart[inc] || 0) + 1);
+  if (dec) {
+    setQuantity(dec, (cart[dec] || 0) - 1);
+    if (!totalCount() && !overlay.hidden) closeCheckout();
+  }
 });
 
 document.querySelector(".categories").addEventListener("click", (event) => {
@@ -90,19 +188,28 @@ document.querySelector(".categories").addEventListener("click", (event) => {
   if (!button) return;
   document.querySelectorAll(".category").forEach((item) => item.classList.toggle("active", item === button));
   renderProducts(button.dataset.category);
+  telegramWebApp?.HapticFeedback?.impactOccurred?.("light");
 });
 
 function openCheckout() {
   if (!totalCount()) return;
-  renderCart();
+  clearTimeout(closeTimer);
+  overlay.classList.remove("closing");
   overlay.hidden = false;
+  renderCart();
   document.body.style.overflow = "hidden";
-  window.Telegram?.WebApp?.HapticFeedback?.impactOccurred("light");
+  telegramWebApp?.HapticFeedback?.impactOccurred?.("light");
 }
 
 function closeCheckout() {
-  overlay.hidden = true;
-  document.body.style.overflow = "";
+  if (overlay.hidden || overlay.classList.contains("closing")) return;
+  overlay.classList.add("closing");
+  closeTimer = setTimeout(() => {
+    overlay.hidden = true;
+    overlay.classList.remove("closing");
+    document.body.style.overflow = "";
+    renderCart();
+  }, reduceMotion ? 0 : 180);
 }
 
 cartBar.addEventListener("click", openCheckout);
@@ -160,7 +267,7 @@ form.addEventListener("submit", async (event) => {
 
     Object.keys(cart).forEach((id) => delete cart[id]);
     saveCart();
-    renderProducts();
+    PRODUCTS.forEach((product) => renderControl(product.id));
     renderCart();
     closeCheckout();
     telegram.HapticFeedback?.notificationOccurred("success");
@@ -181,13 +288,18 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-const telegramWebApp = window.Telegram?.WebApp;
 const systemColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
 
 function applyColorScheme() {
   const scheme = telegramWebApp?.colorScheme || (systemColorScheme.matches ? "dark" : "light");
   document.documentElement.dataset.theme = scheme;
-  document.querySelector('meta[name="theme-color"]').content = scheme === "dark" ? "#191c19" : "#f6f3eb";
+  const background = scheme === "dark" ? "#191c19" : "#f6f3eb";
+  document.querySelector('meta[name="theme-color"]').content = background;
+  try {
+    telegramWebApp?.setHeaderColor?.(background);
+    telegramWebApp?.setBackgroundColor?.(background);
+    telegramWebApp?.setBottomBarColor?.(background);
+  } catch { /* older Telegram clients */ }
 }
 
 applyColorScheme();
