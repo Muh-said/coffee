@@ -42,7 +42,7 @@ async def open_product_menu(message: Message) -> None:
         return
     cart = _carts.get(customer.id, {})
     await message.answer(
-        "☕ <b>Qahvani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+        "☕ Qahvani tanlang \nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
         reply_markup=product_menu_keyboard(cart),
     )
 
