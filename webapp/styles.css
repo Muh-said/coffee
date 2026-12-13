@@ -125,6 +125,8 @@ textarea { min-height: 54px; resize: vertical; }
 .submit-order { min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; padding: 0 15px; border: 0; border-radius: 12px; background: var(--red); color: white; font-size: 11px; font-weight: 700; cursor: pointer; transition: transform .08s, background-color .18s; }
 .submit-order:disabled { opacity: .7; cursor: wait; }
 .form-hint { margin: 0; color: var(--muted); text-align: center; font-size: 9px; }
+.location-button { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--green); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+#location-status { margin: 4px 0; text-align: left; }
 .toast { position: fixed; z-index: 20; right: 16px; bottom: 78px; left: 16px; width: fit-content; max-width: calc(100% - 32px); margin: auto; padding: 11px 15px; border-radius: 12px; background: var(--ink); color: var(--paper); font-size: 11px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .2s, transform .2s; }
 .toast.visible { opacity: 1; transform: translateY(0); }
 @keyframes rise-in { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }

@@ -3,6 +3,7 @@ import logging
 from aiogram import Bot
 
 from bot.order_store import format_order
+from bot.order_actions import admin_order_keyboard
 from bot.orders import Order
 
 logger = logging.getLogger("coffee_bot.notifications")
@@ -36,6 +37,7 @@ async def notify_admin(
             chat_id,
             format_order(order_id, order, telegram_id),
             parse_mode="HTML",
+            reply_markup=admin_order_keyboard(order_id),
         )
     except Exception:
         logger.exception(
