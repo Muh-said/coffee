@@ -4,21 +4,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f6f3eb">
-    <title>Coffee | Qahva va kayfiyat</title>
+    <title>Ur Somsa | Tandirdan yangi</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/styles.css?v=coffee-ui-8">
+    <link rel="stylesheet" href="/assets/styles.css?v=coffee-somsa-ui-1">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="/assets/locales.js?v=coffee-ui-8"></script>
-    <script src="/assets/app.js?v=coffee-ui-8" defer></script>
+    <script src="/assets/locales.js?v=coffee-somsa-ui-1"></script>
+    <script src="/assets/app.js?v=coffee-somsa-ui-1" defer></script>
   </head>
   <body>
     <main class="page-shell">
       <header class="topbar">
         <a class="brand" href="#top" aria-label="Coffee bosh sahifa" data-i18n-aria="brandHome">
           <span class="brand-mark" aria-hidden="true"><span></span></span>
-          <span class="brand-name">coffee<span>.</span></span>
+          <span class="brand-name">ur <span>somsa</span></span>
         </a>
         <div class="location"><span class="location-dot"></span><span data-i18n="city">Toshkent</span><span class="location-divider">/</span><span data-i18n="deliveryTime">15–25 daq</span></div>
         <div class="topbar-tools">
@@ -45,14 +45,14 @@
 
       <section class="hero" id="top" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow" data-i18n="heroEyebrow">YANGI DAMLANGAN, SIZ UCHUN</p>
-          <h1 id="hero-title" data-i18n-html="heroTitle">Kuningizga<br><em>mazali tanaffus.</em></h1>
-          <p class="hero-note" data-i18n="heroNote">Sevimli qahvangizni tanlang. Qolganini biz tayyorlaymiz.</p>
+          <p class="eyebrow" data-i18n="heroEyebrow">UR SOMSA · HAR KUNI YANGI</p>
+          <h1 id="hero-title" data-i18n-html="heroTitle">Issiq somsa,<br><em>ko‘ngilga yaqin.</em></h1>
+          <p class="hero-note" data-i18n="heroNote">Yangi pishgan somsani tanlang. Dasturxoningizga issiqligida yetkazamiz.</p>
           <a class="hero-link" href="#menu"><span data-i18n="menuLink">Menyuni ko‘rish</span> <span aria-hidden="true">↓</span></a>
         </div>
-        <div class="hero-image" role="img" aria-label="Yangi tayyorlangan sutli qahva" data-i18n-aria="heroImage">
-          <span class="hero-stamp" data-i18n-html="heroStamp">YANGI<br>DAMLANGAN</span>
-          <span class="hero-image-caption" data-i18n="heroCaption">Har piyolada mehr bor.</span>
+        <div class="hero-image" role="img" aria-label="Yangi pishgan somsa dasturxonda" data-i18n-aria="heroImage">
+          <span class="hero-stamp" data-i18n-html="heroStamp">ISSIQ<br>YANGI</span>
+          <span class="hero-image-caption" data-i18n="heroCaption">Har luqmada mehr bor.</span>
         </div>
         <span class="hero-index" aria-hidden="true">01 — 06</span>
       </section>
@@ -60,17 +60,18 @@
       <section class="menu-section" id="menu" aria-labelledby="menu-title">
         <div class="section-heading">
           <div><p class="eyebrow" data-i18n="menuEyebrow">BIZNING TANLOV</p><h2 id="menu-title" data-i18n="menuTitle">Bugungi menyu</h2></div>
-          <span class="menu-count" data-i18n-count="drinks">6 ta ichimlik</span>
+          <span class="menu-count" data-i18n-count="samsa">6 ta somsa</span>
         </div>
-        <nav class="categories" aria-label="Ichimlik turi" data-i18n-aria="categoryLabel">
+        <nav class="categories" aria-label="Somsa turi" data-i18n-aria="categoryLabel">
           <button class="category active" type="button" data-category="all" data-i18n="all">Barchasi</button>
-          <button class="category" type="button" data-category="hot" data-i18n="hotCoffee">Issiq qahva</button>
-          <button class="category" type="button" data-category="cold" data-i18n="iced">Muzli</button>
+          <button class="category" type="button" data-category="meat" data-i18n="meat">Go'shtli</button>
+          <button class="category" type="button" data-category="chicken" data-i18n="chicken">Tovuqli</button>
+          <button class="category" type="button" data-category="vegetarian" data-i18n="vegetarian">Sabzavotli</button>
         </nav>
         <div class="product-grid" id="product-grid" aria-live="polite"></div>
       </section>
 
-      <footer class="footer"><span>coffee.</span><span data-i18n="footer">Yaxshi qahva. Yaxshi kun.</span></footer>
+      <footer class="footer"><span>ur somsa</span><span data-i18n="footer">Tandir ta’mi. Har kuni.</span></footer>
     </main>
 
     <button class="cart-bar" id="cart-bar" type="button" aria-label="Savatni ochish" data-i18n-aria="openCart" hidden>
@@ -104,7 +105,7 @@
             <label class="payment-option selected"><input type="radio" name="payment_method" value="on_receipt" checked><span data-i18n="payOnReceipt">Qabul qilganda</span><small data-i18n="cashOrTerminal">Naqd yoki terminal</small></label>
             <label class="payment-option unavailable" id="telegram-choice" aria-disabled="true"><input type="radio" name="payment_method" value="telegram" disabled><span data-i18n="telegramPayment">Telegram to‘lovi</span><small data-i18n="viaProvider">Provider orqali</small></label>
           </div></fieldset>
-          <div id="address-wrap" hidden><label class="field-label" for="customer-address" data-i18n="deliveryAddress">Yetkazib berish manzili</label><button class="location-button" id="request-location" type="button" data-i18n="locate">📍 Joylashuvni aniqlash</button><p class="form-hint" id="location-status" aria-live="polite" data-i18n="sendLocation">Buyurtma yetkazish nuqtasini yuboring.</p><input id="location-lat" name="lat" type="hidden"><input id="location-lng" name="lng" type="hidden"><textarea id="customer-address" name="address" rows="2" maxlength="250" placeholder="Ko‘cha, uy va mo‘ljal" data-i18n-placeholder="addressPlaceholder" required></textarea></div>
+          <div id="address-wrap" hidden><label class="field-label" for="customer-address" data-i18n="deliveryAddress">Yetkazib berish manzili</label><button class="location-button" id="request-location" type="button" data-i18n="locate">📍 Joylashuvni aniqlash</button><p class="form-hint" id="location-status" aria-live="polite" data-i18n="sendLocation">Buyurtma yetkazish nuqtasini yuboring.</p><a class="location-map" id="location-map" href="#" target="_blank" rel="noopener noreferrer" data-i18n="openLocation" hidden></a><input id="location-lat" name="lat" type="hidden"><input id="location-lng" name="lng" type="hidden"><label class="field-label" for="customer-address" data-i18n="streetAddress">Ko‘cha, mahalla va mo‘ljal</label><textarea id="customer-address" name="address" rows="2" maxlength="215" placeholder="Ko‘cha, mahalla va mo‘ljal" data-i18n-placeholder="addressPlaceholder" required></textarea><label class="field-label" for="house-number" data-i18n="houseNumber">Uy/xonadon raqami</label><input id="house-number" name="house_number" type="text" autocomplete="address-line2" maxlength="30" placeholder="17/7" data-i18n-placeholder="houseNumberPlaceholder" required></div>
           <label class="field-label" for="order-note"><span data-i18n="note">Izoh</span> <span class="optional" data-i18n="optional">ixtiyoriy</span></label>
           <textarea id="order-note" name="note" rows="2" maxlength="300" placeholder="Masalan: shakarsiz bo‘lsin" data-i18n-placeholder="notePlaceholder"></textarea>
           <button class="submit-order" type="submit"><span data-i18n="placeOrder">Buyurtma berish</span><span id="submit-total">0 so‘m</span></button>

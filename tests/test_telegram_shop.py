@@ -20,7 +20,7 @@ from bot.geocoding import reverse_geocode
 from bot.keyboards import main_menu_keyboard
 from bot.main import InvalidInitData, api_config, api_product_image, api_products, normalize_phone, save_and_notify_order, validate_telegram_init_data, version_webapp_url
 from bot.notifications import notify_admin
-from bot.orders import build_order
+from bot.orders import build_order, format_delivery_address
 from bot.order_store import create_product, get_customer_by_telegram, get_products, is_admin, link_customer_phone, list_customer_orders, save_order, set_customer_name
 from bot.telegram_shop import (
     cart_keyboard,
@@ -88,7 +88,7 @@ class AdminNotificationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_delivery_notification_includes_google_maps_link(self):
         order = build_order({
-            "items": [{"id": "latte", "quantity": 1}],
+            "items": [{"id": "go-shtli", "quantity": 1}],
             "name": "Ali", "phone": "+998901234567", "fulfillment": "delivery",
             "address": "Toshkent", "lat": 41.3, "lng": 69.2, "note": "",
         }, products=PRODUCTS)
@@ -269,10 +269,17 @@ class TelegramShopKeyboardTests(unittest.TestCase):
             normalize_phone("+1 202 555 0100")
         self.assertEqual(normalize_order_phone("+1 202 555 0100"), "+12025550100")
 
+    def test_delivery_address_includes_house_number(self):
+        self.assertEqual(format_delivery_address("Toshkent, Chilonzor", "17/7"), "Toshkent, Chilonzor, uy 17/7")
+        with self.assertRaises(ValueError):
+            format_delivery_address("Toshkent", "")
+        with self.assertRaises(ValueError):
+            format_delivery_address("", "17/7")
+
     def test_webapp_url_busts_telegram_cache_and_preserves_existing_query(self):
         self.assertEqual(
             version_webapp_url("https://coffee.example.uz/?source=bot&ui=old"),
-            "https://coffee.example.uz/?source=bot&ui=coffee-ui-8",
+            "https://coffee.example.uz/?source=bot&ui=coffee-somsa-ui-1",
         )
 
     def test_persistent_main_keyboard_keeps_only_chat_order_button(self):
@@ -330,14 +337,14 @@ class TelegramShopKeyboardTests(unittest.TestCase):
         self.assertEqual(sum(data.startswith("shop:add:") for data in first_callbacks if data), 10)
 
     def test_cart_summary_uses_catalog_prices(self):
-        summary = cart_message_text({"latte": 2})
+        summary = cart_message_text({"go-shtli": 2})
 
-        self.assertIn(PRODUCTS["latte"]["name"], summary)
-        self.assertIn("60 000 so'm", summary)
+        self.assertIn(PRODUCTS["go-shtli"]["name"], summary)
+        self.assertIn("36 000 so'm", summary)
 
     def test_russian_cart_uses_russian_labels(self):
-        summary = cart_message_text({"latte": 1}, language="ru")
-        keyboard = cart_keyboard({"latte": 1}, language="ru")
+        summary = cart_message_text({"go-shtli": 1}, language="ru")
+        keyboard = cart_keyboard({"go-shtli": 1}, language="ru")
         labels = [button.text for row in keyboard.inline_keyboard for button in row]
 
         self.assertIn("Ваша корзина", summary)
@@ -345,11 +352,11 @@ class TelegramShopKeyboardTests(unittest.TestCase):
         self.assertIn("✅ Оформить заказ", labels)
 
     def test_cart_keyboard_exposes_quantity_and_checkout_actions(self):
-        keyboard = cart_keyboard({"latte": 1})
+        keyboard = cart_keyboard({"go-shtli": 1})
         callback_data = [button.callback_data for row in keyboard.inline_keyboard for button in row]
 
-        self.assertIn("shop:inc:latte", callback_data)
-        self.assertIn("shop:dec:latte", callback_data)
+        self.assertIn("shop:inc:go-shtli", callback_data)
+        self.assertIn("shop:dec:go-shtli", callback_data)
         self.assertIn("shop:checkout", callback_data)
 
 
@@ -418,7 +425,7 @@ class AdminNotificationTests(unittest.IsolatedAsyncioTestCase):
     def make_order(self):
         return build_order(
             {
-                "items": [{"id": "latte", "quantity": 1}],
+                "items": [{"id": "go-shtli", "quantity": 1}],
                 "name": "Ali",
                 "phone": "+998 90 123 45 67",
                 "fulfillment": "pickup",

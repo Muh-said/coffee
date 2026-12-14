@@ -34,7 +34,7 @@ from bot.order_store import (
     list_saved_addresses,
     save_order,
 )
-from bot.orders import InvalidOrder, build_order, format_price
+from bot.orders import InvalidOrder, build_order, format_delivery_address, format_price
 from bot.geocoding import reverse_geocode
 from bot.telegram_payments import payment_config, send_order_invoice
 
@@ -62,6 +62,7 @@ class CheckoutState(StatesGroup):
     fulfillment = State()
     address = State()
     address_text = State()
+    house_number = State()
     note = State()
     payment = State()
 
@@ -79,7 +80,7 @@ async def open_product_menu(message: Message, database_path: Path) -> None:
     cart = {key: value for key, value in _carts.get(customer.id, {}).items() if key in products}
     _carts[customer.id] = cart
     await message.answer(
-        "☕ Выберите кофе. Цены указаны в сумах." if language == "ru" else "☕ Qahvani tanlang \nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+        "🥟 Выберите самсу. Цены указаны в сумах." if language == "ru" else "🥟 Somsani tanlang. Narxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
         reply_markup=product_menu_keyboard(cart, products, language=language),
     )
 
@@ -202,7 +203,7 @@ async def show_product_menu(callback: CallbackQuery, database_path: Path) -> Non
         cart = {key: value for key, value in _carts.get(callback.from_user.id, {}).items() if key in products}
         _carts[callback.from_user.id] = cart
         await callback.message.edit_text(
-            "☕ <b>Выберите кофе</b>\nЦены указаны в сумах." if language == "ru" else "☕ <b>Qahvani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+            "🥟 <b>Выберите самсу</b>\nЦены указаны в сумах." if language == "ru" else "🥟 <b>Somsani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
             reply_markup=product_menu_keyboard(cart, products, language=language),
             parse_mode="HTML",
         )
@@ -425,6 +426,7 @@ async def receive_fulfillment(
 async def request_customer_location(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     russian = data.get("language") == "ru"
+    await state.update_data(saved_address_selected=False, house_number="")
     await state.set_state(CheckoutState.address)
     await message.answer(
         "Отправьте геопозицию на карте." if russian else "Xaritada joylashuvingizni yuboring.",
@@ -452,7 +454,10 @@ async def choose_saved_address(callback: CallbackQuery, state: FSMContext, datab
         await callback.answer("Saqlangan manzil topilmadi.", show_alert=True)
         return
     await state.update_data(
-        address=address["address_text"], lat=address["lat"], lng=address["lng"]
+        address=address["address_text"],
+        lat=address["lat"],
+        lng=address["lng"],
+        saved_address_selected=True,
     )
     await callback.answer()
     if isinstance(callback.message, Message):
@@ -469,9 +474,9 @@ async def receive_customer_location(message: Message, state: FSMContext) -> None
     russian = data.get("language") == "ru"
     address = await reverse_geocode(latitude, longitude)
     await state.update_data(lat=latitude, lng=longitude)
-    if not address:
+    if not address or len(address) > 215:
         await state.set_state(CheckoutState.address_text)
-        await message.answer("Не удалось определить адрес. Укажите улицу, дом и ориентир." if russian else "Manzilni aniqlay olmadim. Ko'cha, uy va mo'ljalni yozing.", reply_markup=ReplyKeyboardRemove())
+        await message.answer("Укажите улицу, район и ориентир (до 215 символов)." if russian else "Ko'cha, mahalla va mo'ljalni kiriting (215 belgigacha).", reply_markup=ReplyKeyboardRemove())
         return
     await state.update_data(address=address)
     await message.answer(
@@ -492,18 +497,18 @@ async def require_location(message: Message) -> None:
 @router.message(CheckoutState.address_text, F.text)
 async def receive_address_text(message: Message, state: FSMContext) -> None:
     address = (message.text or "").strip()
-    if not 1 <= len(address) <= 250:
-        await message.answer("Manzil 1 dan 250 belgigacha bo'lishi kerak.")
+    if not 1 <= len(address) <= 215:
+        await message.answer("Manzil 1 dan 215 belgigacha bo'lishi kerak.")
         return
     await state.update_data(address=address)
-    await ask_for_order_note(message, state)
+    await ask_for_house_number(message, state)
 
 
 @router.callback_query(F.data == "shop:location:confirm")
 async def confirm_customer_location(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
-        await ask_for_order_note(callback.message, state)
+        await ask_for_house_number(callback.message, state)
 
 
 @router.callback_query(F.data == "shop:location:retry")
@@ -511,6 +516,28 @@ async def retry_customer_location(callback: CallbackQuery, state: FSMContext) ->
     await callback.answer()
     if isinstance(callback.message, Message):
         await request_customer_location(callback.message, state)
+
+
+async def ask_for_house_number(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    russian = data.get("language") == "ru"
+    await state.set_state(CheckoutState.house_number)
+    await message.answer(
+        "Введите номер дома или квартиры, например 17/7." if russian else "Uy yoki xonadon raqamini kiriting, masalan: 17/7.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
+
+@router.message(CheckoutState.house_number, F.text)
+async def receive_house_number(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    try:
+        format_delivery_address(str(data.get("address", "")), message.text or "")
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+    await state.update_data(house_number=(message.text or "").strip())
+    await ask_for_order_note(message, state)
 
 
 async def ask_for_order_note(message: Message | None, state: FSMContext) -> None:
@@ -596,6 +623,15 @@ async def place_order(
         return
     cart = _carts.get(customer.id, {})
     data = await state.get_data()
+    order_address = ""
+    if data.get("fulfillment") == "delivery":
+        order_address = (
+            str(data.get("address", ""))
+            if data.get("saved_address_selected")
+            else format_delivery_address(
+                str(data.get("address", "")), str(data.get("house_number", ""))
+            )
+        )
     payload: dict[str, Any] = {
         "items": [
             {"id": product_id, "quantity": quantity}
@@ -604,7 +640,7 @@ async def place_order(
         "name": data.get("name", ""),
         "phone": order_phone,
         "fulfillment": data.get("fulfillment", ""),
-        "address": data.get("address", ""),
+        "address": order_address,
         "note": data.get("note", ""),
         "payment_method": data.get("payment_method", "on_receipt"),
         "lat": data.get("lat"),

@@ -1,10 +1,10 @@
 const DEFAULT_PRODUCTS = [
-  { id: "espresso", name: "Espresso", category: "hot", label: "ISSIQ", price: 18000, description: "Kuchli ta'm, sof qahva. 30 ml.", image: "https://images.unsplash.com/photo-1510707577719-ae7c14805e3a?auto=format&fit=crop&w=700&q=80" },
-  { id: "americano", name: "Americano", category: "hot", label: "ISSIQ", price: 22000, description: "Espresso va qaynoq suv. 200 ml.", image: "https://images.unsplash.com/photo-1551030173-122aabc4489c?auto=format&fit=crop&w=700&q=80" },
-  { id: "cappuccino", name: "Cappuccino", category: "hot", label: "KO‘P TANLANADI", price: 28000, description: "Espresso, sut va yumshoq ko‘pik. 250 ml.", image: "https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=700&q=80" },
-  { id: "latte", name: "Latte", category: "hot", label: "ISSIQ", price: 30000, description: "Mayin sutli klassik qahva. 300 ml.", image: "https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=700&q=80" },
-  { id: "iced-latte", name: "Iced latte", category: "cold", label: "MUZLI", price: 32000, description: "Espresso, sovuq sut va muz. 350 ml.", image: "https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=700&q=80" },
-  { id: "raf", name: "Raf coffee", category: "hot", label: "MAXSUS", price: 34000, description: "Qaymoqli, xushbo‘y va juda mayin. 250 ml.", image: "https://images.unsplash.com/photo-1498804103079-a6351b050096?auto=format&fit=crop&w=700&q=80" },
+  { id: "go-shtli", name: "Go'shtli somsa", category: "meat", label: "KO‘P TANLANADI", price: 18000, description: "Yupqa xamir, shirali go'sht va piyoz.", image: "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=700&q=85" },
+  { id: "tandir", name: "Tandir somsa", category: "meat", label: "TANDIRDAN", price: 24000, description: "Tandirda qizarib pishgan, to'yimli somsa.", image: "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=700&q=85" },
+  { id: "tovuqli", name: "Tovuqli somsa", category: "chicken", label: "YENGIL", price: 17000, description: "Tovuq go'shti, piyoz va mayin ziravorlar.", image: "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=700&q=85" },
+  { id: "qovoqli", name: "Qovoqli somsa", category: "vegetarian", label: "SABZAVOTLI", price: 14000, description: "Qovoq va piyozli xushbo'y to'ldirma.", image: "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=700&q=85" },
+  { id: "kartoshkali", name: "Kartoshkali somsa", category: "vegetarian", label: "SABZAVOTLI", price: 13000, description: "Kartoshka, piyoz va uy ziravorlari.", image: "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=700&q=85" },
+  { id: "kokatli", name: "Ko'katli somsa", category: "vegetarian", label: "KO‘KATLAR BILAN", price: 15000, description: "Yangi ko'katlar solingan yengil somsa.", image: "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=700&q=85" },
 ];
 let PRODUCTS = DEFAULT_PRODUCTS;
 
@@ -133,8 +133,8 @@ function initIcons(root = document) {
 function applyLocale() {
   document.documentElement.lang = currentLocaleInfo().lang;
   const titles = {
-    "uz-Cyrl": "Coffee | Қаҳва ва кайфият", uz: "Coffee | Qahva va kayfiyat",
-    ru: "Coffee | Кофе и настроение", en: "Coffee | Coffee and mood", zh: "Coffee | 咖啡与好心情",
+    "uz-Cyrl": "Ur Somsa | Тандирдан янги", uz: "Ur Somsa | Tandirdan yangi",
+    ru: "Ur Somsa | Самса из тандыра", en: "Ur Somsa | Fresh from the tandoor", zh: "Ur Somsa | 坦都尔萨姆萨",
   };
   document.title = titles[currentLocale] || titles.uz;
   document.querySelectorAll("[data-i18n]").forEach((element) => {
@@ -317,7 +317,7 @@ function renderProducts(category = document.querySelector(".category.active")?.d
     }
     if (show) visible += 1;
   });
-  document.querySelector(".menu-count").textContent = t("drinksCount", { count: visible });
+  document.querySelector(".menu-count").textContent = t("samsaCount", { count: visible });
 }
 
 function renderCart() {
@@ -436,6 +436,7 @@ document.querySelectorAll('input[name="fulfillment"]').forEach((input) => {
     const delivery = input.value === "delivery" && input.checked;
     document.querySelector("#address-wrap").hidden = !delivery;
     document.querySelector("#customer-address").required = delivery;
+    document.querySelector("#house-number").required = delivery;
     document.querySelectorAll(".fulfillment-option").forEach((label) => label.classList.toggle("selected", label.contains(input) && input.checked));
   });
 });
@@ -443,23 +444,31 @@ document.querySelectorAll('input[name="fulfillment"]').forEach((input) => {
 const initialDelivery = form.fulfillment.value === "delivery";
 document.querySelector("#address-wrap").hidden = !initialDelivery;
 document.querySelector("#customer-address").required = initialDelivery;
+document.querySelector("#house-number").required = initialDelivery;
 
 function validateCheckout() {
   const name = document.querySelector("#customer-name");
   const phone = document.querySelector("#customer-phone");
   const address = document.querySelector("#customer-address");
+  const houseNumber = document.querySelector("#house-number");
   name.setCustomValidity(name.value.trim() ? "" : t("noName"));
   phone.setCustomValidity(!phone.value.trim() ? t("noName") : /^[+0-9()\- ]{9,20}$/.test(phone.value.trim()) ? "" : t("badPhone"));
   if (address.required) address.setCustomValidity(address.value.trim() ? "" : t("noName"));
+  if (houseNumber.required) houseNumber.setCustomValidity(houseNumber.value.trim() ? "" : t("houseNumberRequired"));
   const valid = form.reportValidity();
   name.setCustomValidity("");
   phone.setCustomValidity("");
   address.setCustomValidity("");
+  houseNumber.setCustomValidity("");
   return valid;
 }
 
 document.querySelector("#request-location").addEventListener("click", () => {
   const status = document.querySelector("#location-status");
+  const mapLink = document.querySelector("#location-map");
+  document.querySelector("#location-lat").value = "";
+  document.querySelector("#location-lng").value = "";
+  mapLink.hidden = true;
   if (!navigator.geolocation) {
     status.textContent = t("locationUnsupported");
     return;
@@ -469,6 +478,8 @@ document.querySelector("#request-location").addEventListener("click", () => {
     ({ coords }) => {
       document.querySelector("#location-lat").value = String(coords.latitude);
       document.querySelector("#location-lng").value = String(coords.longitude);
+      mapLink.href = `https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
+      mapLink.hidden = false;
       status.textContent = t("locationSaved");
     },
     () => { status.textContent = t("locationFailed"); },
@@ -497,6 +508,13 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!validateCheckout() || !totalCount()) return;
   const data = new FormData(form);
+  const streetAddress = data.get("address").trim();
+  const houseNumber = data.get("house_number").trim();
+  const deliveryAddress = `${streetAddress}, ${t("housePrefix")} ${houseNumber}`;
+  if (data.get("fulfillment") === "delivery" && deliveryAddress.length > 250) {
+    showToast(t("addressTooLong"));
+    return;
+  }
   const payload = {
     items: PRODUCTS.filter((product) => cart[product.id]).map((product) => ({ id: product.id, quantity: cart[product.id] })),
     name: data.get("name").trim(),
@@ -504,7 +522,8 @@ form.addEventListener("submit", async (event) => {
     use_saved_profile: !profileChoice.hidden && data.get("profile_choice") === "saved",
     fulfillment: data.get("fulfillment"),
     payment_method: data.get("payment_method"),
-    address: data.get("address").trim(),
+    address: data.get("fulfillment") === "delivery" ? streetAddress : "",
+    house_number: data.get("fulfillment") === "delivery" ? houseNumber : "",
     lat: data.get("lat") ? Number(data.get("lat")) : null,
     lng: data.get("lng") ? Number(data.get("lng")) : null,
     note: data.get("note").trim(),
