@@ -44,7 +44,7 @@ class GoogleSheetsSyncTests(unittest.TestCase):
         self.database_path = Path(self.temp_dir.name) / "orders.sqlite3"
         self.order = build_order(
             {
-                "items": [{"id": "go-shtli", "quantity": 1}],
+                "items": [{"id": "latte", "quantity": 1}],
                 "name": "Ali",
                 "phone": "+998 90 123 45 67",
                 "fulfillment": "pickup",

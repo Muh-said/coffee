@@ -88,7 +88,7 @@ class AdminNotificationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_delivery_notification_includes_google_maps_link(self):
         order = build_order({
-            "items": [{"id": "go-shtli", "quantity": 1}],
+            "items": [{"id": "latte", "quantity": 1}],
             "name": "Ali", "phone": "+998901234567", "fulfillment": "delivery",
             "address": "Toshkent", "lat": 41.3, "lng": 69.2, "note": "",
         }, products=PRODUCTS)
@@ -279,7 +279,7 @@ class TelegramShopKeyboardTests(unittest.TestCase):
     def test_webapp_url_busts_telegram_cache_and_preserves_existing_query(self):
         self.assertEqual(
             version_webapp_url("https://coffee.example.uz/?source=bot&ui=old"),
-            "https://coffee.example.uz/?source=bot&ui=coffee-somsa-ui-1",
+            "https://coffee.example.uz/?source=bot&ui=coffee-ui-9",
         )
 
     def test_persistent_main_keyboard_keeps_only_chat_order_button(self):
@@ -337,14 +337,14 @@ class TelegramShopKeyboardTests(unittest.TestCase):
         self.assertEqual(sum(data.startswith("shop:add:") for data in first_callbacks if data), 10)
 
     def test_cart_summary_uses_catalog_prices(self):
-        summary = cart_message_text({"go-shtli": 2})
+        summary = cart_message_text({"latte": 2})
 
-        self.assertIn(PRODUCTS["go-shtli"]["name"], summary)
-        self.assertIn("36 000 so'm", summary)
+        self.assertIn(PRODUCTS["latte"]["name"], summary)
+        self.assertIn("60 000 so'm", summary)
 
     def test_russian_cart_uses_russian_labels(self):
-        summary = cart_message_text({"go-shtli": 1}, language="ru")
-        keyboard = cart_keyboard({"go-shtli": 1}, language="ru")
+        summary = cart_message_text({"latte": 1}, language="ru")
+        keyboard = cart_keyboard({"latte": 1}, language="ru")
         labels = [button.text for row in keyboard.inline_keyboard for button in row]
 
         self.assertIn("Ваша корзина", summary)
@@ -352,11 +352,11 @@ class TelegramShopKeyboardTests(unittest.TestCase):
         self.assertIn("✅ Оформить заказ", labels)
 
     def test_cart_keyboard_exposes_quantity_and_checkout_actions(self):
-        keyboard = cart_keyboard({"go-shtli": 1})
+        keyboard = cart_keyboard({"latte": 1})
         callback_data = [button.callback_data for row in keyboard.inline_keyboard for button in row]
 
-        self.assertIn("shop:inc:go-shtli", callback_data)
-        self.assertIn("shop:dec:go-shtli", callback_data)
+        self.assertIn("shop:inc:latte", callback_data)
+        self.assertIn("shop:dec:latte", callback_data)
         self.assertIn("shop:checkout", callback_data)
 
 
@@ -425,7 +425,7 @@ class AdminNotificationTests(unittest.IsolatedAsyncioTestCase):
     def make_order(self):
         return build_order(
             {
-                "items": [{"id": "go-shtli", "quantity": 1}],
+                "items": [{"id": "latte", "quantity": 1}],
                 "name": "Ali",
                 "phone": "+998 90 123 45 67",
                 "fulfillment": "pickup",

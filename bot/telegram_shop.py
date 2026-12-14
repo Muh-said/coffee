@@ -80,7 +80,7 @@ async def open_product_menu(message: Message, database_path: Path) -> None:
     cart = {key: value for key, value in _carts.get(customer.id, {}).items() if key in products}
     _carts[customer.id] = cart
     await message.answer(
-        "🥟 Выберите самсу. Цены указаны в сумах." if language == "ru" else "🥟 Somsani tanlang. Narxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+        "☕ Выберите кофе. Цены указаны в сумах." if language == "ru" else "☕ Qahvani tanlang. Narxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
         reply_markup=product_menu_keyboard(cart, products, language=language),
     )
 
@@ -203,7 +203,7 @@ async def show_product_menu(callback: CallbackQuery, database_path: Path) -> Non
         cart = {key: value for key, value in _carts.get(callback.from_user.id, {}).items() if key in products}
         _carts[callback.from_user.id] = cart
         await callback.message.edit_text(
-            "🥟 <b>Выберите самсу</b>\nЦены указаны в сумах." if language == "ru" else "🥟 <b>Somsani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
+            "☕ <b>Выберите кофе</b>\nЦены указаны в сумах." if language == "ru" else "☕ <b>Qahvani tanlang</b>\nNarxlar so'mda. Tanlaganlaringiz savatga qo'shiladi.",
             reply_markup=product_menu_keyboard(cart, products, language=language),
             parse_mode="HTML",
         )

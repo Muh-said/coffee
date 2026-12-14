@@ -120,6 +120,9 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
             UNIQUE(tenant_id, order_id)
         );"""
     )
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS app_migrations (migration_id TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    )
     user_columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
     if "language" not in user_columns:
         connection.execute("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'uz'")
@@ -136,10 +139,24 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
         "INSERT OR IGNORE INTO products (tenant_id, product_id, name, price, description, photo_file_id) VALUES (?, ?, ?, ?, ?, ?)",
         catalog_rows,
     )
-    connection.execute(
-        "UPDATE products SET is_active = 0 WHERE tenant_id = ? AND created_by IS NULL AND product_id IN ('espresso', 'americano', 'cappuccino', 'latte', 'iced-latte', 'raf')",
-        (TENANT_ID,),
-    )
+    catalog_migration = "coffee_catalog_restore_v1"
+    migration_applied = connection.execute(
+        "SELECT 1 FROM app_migrations WHERE migration_id = ?",
+        (catalog_migration,),
+    ).fetchone()
+    if migration_applied is None:
+        connection.execute(
+            "UPDATE products SET is_active = 1 WHERE tenant_id = ? AND created_by IS NULL AND product_id IN ('espresso', 'americano', 'cappuccino', 'latte', 'iced-latte', 'raf')",
+            (TENANT_ID,),
+        )
+        connection.execute(
+            "UPDATE products SET is_active = 0 WHERE tenant_id = ? AND created_by IS NULL AND product_id IN ('go-shtli', 'tandir', 'tovuqli', 'qovoqli', 'kartoshkali', 'kokatli')",
+            (TENANT_ID,),
+        )
+        connection.execute(
+            "INSERT INTO app_migrations (migration_id) VALUES (?)",
+            (catalog_migration,),
+        )
     connection.executemany(
         "UPDATE products SET description = CASE WHEN description = '' THEN ? ELSE description END, photo_file_id = CASE WHEN photo_file_id = '' THEN ? ELSE photo_file_id END WHERE tenant_id = ? AND product_id = ? AND created_by IS NULL",
         [(row[4], row[5], TENANT_ID, row[1]) for row in catalog_rows],
@@ -861,7 +878,7 @@ def format_order(order_id: str, order: Order, telegram_id: int) -> str:
         order.payment_method, order.payment_method
     )
     details = [
-        f"🥟 <b>Yangi buyurtma #{order_id}</b>",
+        f"☕ <b>Yangi buyurtma #{order_id}</b>",
         f"Sana/vaqt: {datetime.now(timezone).strftime('%Y-%m-%d %H:%M:%S %Z')}",
         f"Mijoz: {html.escape(order.customer_name)}",
         f"Telefon: {html.escape(order.phone)}",

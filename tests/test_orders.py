@@ -62,7 +62,7 @@ class TestPayload(TypedDict):
 class BuildOrderTests(unittest.TestCase):
     def valid_payload(self) -> TestPayload:
         return {
-            "items": [{"id": "go-shtli", "quantity": 2}],
+            "items": [{"id": "latte", "quantity": 2}],
             "name": "Ali",
             "phone": "+998 90 123 45 67",
             "fulfillment": "pickup",
@@ -75,8 +75,8 @@ class BuildOrderTests(unittest.TestCase):
         cast(Any, payload["items"][0])["price"] = 1
         order = build_order(payload)
 
-        self.assertEqual(order.total, PRODUCTS["go-shtli"]["price"] * 2)
-        self.assertEqual(order.lines[0].unit_price, PRODUCTS["go-shtli"]["price"])
+        self.assertEqual(order.total, PRODUCTS["latte"]["price"] * 2)
+        self.assertEqual(order.lines[0].unit_price, PRODUCTS["latte"]["price"])
 
     def test_telegram_name_is_used_when_name_is_blank(self):
         payload = self.valid_payload()
@@ -107,7 +107,7 @@ class BuildOrderTests(unittest.TestCase):
 
     def test_duplicate_products_are_rejected(self):
         payload = self.valid_payload()
-        payload["items"].append({"id": "go-shtli", "quantity": 1})
+        payload["items"].append({"id": "latte", "quantity": 1})
 
         with self.assertRaises(InvalidOrder):
             build_order(payload)
@@ -136,7 +136,7 @@ class OrderStoreTests(unittest.TestCase):
 
     def make_order(self):
         return build_order({
-            "items": [{"id": "go-shtli", "quantity": 2}],
+            "items": [{"id": "latte", "quantity": 2}],
             "name": "Ali",
             "phone": "+998901234567",
             "fulfillment": "pickup",
@@ -144,18 +144,25 @@ class OrderStoreTests(unittest.TestCase):
             "note": "",
         })
 
-    def test_catalog_migration_hides_legacy_drinks(self):
+    def test_catalog_migration_restores_coffee_and_hides_samsa(self):
         with closing(sqlite3.connect(self.database_path)) as connection, connection:
             ensure_schema(connection)
             connection.execute(
-                "INSERT INTO products (tenant_id, product_id, name, price) VALUES (?, 'latte', 'Latte', 30000)",
+                "DELETE FROM app_migrations WHERE migration_id = 'coffee_catalog_restore_v1'"
+            )
+            connection.execute(
+                "UPDATE products SET is_active = 0 WHERE tenant_id = ? AND product_id = 'latte'",
+                (TENANT_ID,),
+            )
+            connection.execute(
+                "INSERT INTO products (tenant_id, product_id, name, price) VALUES (?, 'go-shtli', 'Somsa', 18000)",
                 (TENANT_ID,),
             )
 
         products = get_products(self.database_path)
 
-        self.assertIn("go-shtli", products)
-        self.assertNotIn("latte", products)
+        self.assertIn("latte", products)
+        self.assertNotIn("go-shtli", products)
 
     def test_orders_are_idempotent_and_visible_after_phone_relink(self):
         profile = link_customer_phone(self.database_path, 101, "+998901234567")
@@ -174,7 +181,7 @@ class OrderStoreTests(unittest.TestCase):
         self.assertEqual(relinked["name"], "Ali")
         self.assertIsNone(get_customer_by_telegram(self.database_path, 101))
         self.assertEqual(len(list_customer_orders(self.database_path, int(profile["id"]))), 1)
-        self.assertEqual(get_customer_order(self.database_path, int(profile["id"]), order_id)["total"], 36000)
+        self.assertEqual(get_customer_order(self.database_path, int(profile["id"]), order_id)["total"], 60000)
 
     def test_webapp_registration_persists_profile_and_rejects_linked_phone_claims(self):
         profile = register_customer_from_webapp(
@@ -193,7 +200,7 @@ class OrderStoreTests(unittest.TestCase):
         save_order(self.make_order(), 102, "ali", self.database_path,
                    user_id=int(profile["id"]), idempotency_key="same-key")
         changed_order = build_order({
-            "items": [{"id": "go-shtli", "quantity": 1}], "name": "Ali",
+            "items": [{"id": "latte", "quantity": 1}], "name": "Ali",
             "phone": "+998901234567", "fulfillment": "pickup", "address": "", "note": "",
         })
 
@@ -308,7 +315,7 @@ class OrderStoreTests(unittest.TestCase):
     def test_delivery_claim_is_atomic_and_status_changes_are_one_way(self):
         profile = link_customer_phone(self.database_path, 707, "+998907070707")
         delivery = build_order({
-            "items": [{"id": "go-shtli", "quantity": 1}], "name": "Ali",
+            "items": [{"id": "latte", "quantity": 1}], "name": "Ali",
             "phone": "+998907070707", "fulfillment": "delivery",
             "address": "Tashkent", "note": "", "lat": 41.3, "lng": 69.2,
         })
@@ -329,7 +336,7 @@ class OrderStoreTests(unittest.TestCase):
     def test_telegram_payment_checks_owner_amount_and_charge_idempotency(self):
         profile = link_customer_phone(self.database_path, 909, "+998909090909")
         order = build_order({
-            "items": [{"id": "go-shtli", "quantity": 1}], "name": "Ali",
+            "items": [{"id": "latte", "quantity": 1}], "name": "Ali",
             "phone": "+998909090909", "fulfillment": "pickup", "address": "",
             "note": "", "payment_method": "telegram",
         })
@@ -344,7 +351,7 @@ class OrderStoreTests(unittest.TestCase):
     def test_cancelled_order_cannot_be_paid(self):
         profile = link_customer_phone(self.database_path, 919, "+998909090919")
         order = build_order({
-            "items": [{"id": "go-shtli", "quantity": 1}], "name": "Ali",
+            "items": [{"id": "latte", "quantity": 1}], "name": "Ali",
             "phone": "+998909090919", "fulfillment": "pickup", "address": "",
             "note": "", "payment_method": "telegram",
         })
