@@ -264,7 +264,14 @@ function applyCustomerProfile(profile) {
   document.querySelector("#customer-phone").value = profile.phone;
   savedProfileSummary.textContent = `${t("yourName")}: ${profile.name} · ${t("yourPhone")}: ${profile.phone}`;
   profileChoice.hidden = false;
-  profileFields.hidden = true;
+  setProfileFieldsVisible(false);
+}
+
+function setProfileFieldsVisible(visible) {
+  profileFields.hidden = !visible;
+  profileFields.querySelectorAll('input[name="name"], input[name="phone"]').forEach((field) => {
+    field.required = visible;
+  });
 }
 
 restoreCustomerProfile();
@@ -272,7 +279,7 @@ form.addEventListener("input", saveCustomerProfile);
 profileChoice.addEventListener("change", (event) => {
   const input = event.target;
   if (input.name !== "profile_choice") return;
-  profileFields.hidden = input.value === "saved";
+  setProfileFieldsVisible(input.value === "custom");
   profileChoice.querySelectorAll(".fulfillment-option").forEach((label) => {
     label.classList.toggle("selected", label.contains(input) && input.checked);
   });
@@ -432,6 +439,10 @@ document.querySelectorAll('input[name="fulfillment"]').forEach((input) => {
     document.querySelectorAll(".fulfillment-option").forEach((label) => label.classList.toggle("selected", label.contains(input) && input.checked));
   });
 });
+
+const initialDelivery = form.fulfillment.value === "delivery";
+document.querySelector("#address-wrap").hidden = !initialDelivery;
+document.querySelector("#customer-address").required = initialDelivery;
 
 function validateCheckout() {
   const name = document.querySelector("#customer-name");
