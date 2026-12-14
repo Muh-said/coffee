@@ -44,6 +44,7 @@ from bot.order_store import (
     is_courier,
     is_loyalty_reward_order,
     link_customer_phone,
+    register_customer_from_webapp,
     record_onboarding_attempt,
     save_order,
     set_customer_language,
@@ -285,18 +286,41 @@ async def save_and_notify_order(
     if not isinstance(username, str):
         username = ""
     profile = get_customer_by_telegram(DATABASE_PATH, telegram_id)
-    if profile is None or not profile["name"]:
-        raise InvalidOrder("Buyurtma berish uchun avval botda /start orqali ro'yxatdan o'ting.")
     unavailable_message = closed_message()
     if unavailable_message:
         raise InvalidOrder(unavailable_message)
-    use_saved_profile = payload.pop("use_saved_profile", True)
+    use_saved_profile = payload.pop(
+        "use_saved_profile", bool(profile and profile.get("name"))
+    )
     if not isinstance(use_saved_profile, bool):
         raise InvalidOrder("Profil tanlovi noto'g'ri.")
     if use_saved_profile:
+        if profile is None or not profile.get("name") or not profile.get("phone"):
+            raise InvalidOrder("Botdagi profil topilmadi. Ism va telefonni kiriting.")
         payload["name"] = profile["name"]
         payload["phone"] = profile["phone"]
+    else:
+        phone = payload.get("phone")
+        if not isinstance(phone, str):
+            raise InvalidOrder("Telefon raqamni to'g'ri kiriting.")
+        try:
+            payload["phone"] = normalize_phone(phone)
+        except ValueError as exc:
+            raise InvalidOrder(str(exc)) from exc
     order = build_order(payload, telegram_name=telegram_name, products=get_products(DATABASE_PATH))
+    if profile is None:
+        profile = register_customer_from_webapp(
+            DATABASE_PATH, telegram_id, order.phone, order.customer_name
+        )
+        if profile is None:
+            raise InvalidOrder(
+                "Bu telefon raqam boshqa Telegram profiliga ulangan. Botda /start orqali ro'yxatdan o'ting."
+            )
+    elif not profile.get("name"):
+        set_customer_name(DATABASE_PATH, telegram_id, order.customer_name)
+        profile = get_customer_by_telegram(DATABASE_PATH, telegram_id)
+        if profile is None:
+            raise InvalidOrder("Mijoz profili saqlanmadi. Qayta urinib ko'ring.")
     raw_idempotency_key = cast(Any, payload).get("idempotency_key")
     idempotency_key = (
         f"{profile['id']}:{raw_idempotency_key}"

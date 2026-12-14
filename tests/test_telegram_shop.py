@@ -18,10 +18,10 @@ from bot.business_features import repeat_last_order, send_broadcast
 from bot.business_hours import closed_message
 from bot.geocoding import reverse_geocode
 from bot.keyboards import main_menu_keyboard
-from bot.main import InvalidInitData, api_config, api_product_image, api_products, normalize_phone, validate_telegram_init_data, version_webapp_url
+from bot.main import InvalidInitData, api_config, api_product_image, api_products, normalize_phone, save_and_notify_order, validate_telegram_init_data, version_webapp_url
 from bot.notifications import notify_admin
 from bot.orders import build_order
-from bot.order_store import create_product, get_products, is_admin, link_customer_phone, save_order, set_customer_name
+from bot.order_store import create_product, get_customer_by_telegram, get_products, is_admin, link_customer_phone, list_customer_orders, save_order, set_customer_name
 from bot.telegram_shop import (
     cart_keyboard,
     cart_message_text,
@@ -144,6 +144,35 @@ class WebProfileApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(response.text)["profile"], {
             "name": "Ali", "phone": "+998901234567"
         })
+
+
+class MiniAppProfileRegistrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_mini_app_order_registers_profile_and_persists_order(self):
+        telegram_id = 9021
+        product_id = next(iter(PRODUCTS))
+        payload = {
+            "items": [{"id": product_id, "quantity": 1}],
+            "name": "Said", "phone": "90 123 45 67", "use_saved_profile": False,
+            "fulfillment": "pickup", "payment_method": "on_receipt",
+            "address": "", "lat": None, "lng": None, "note": "",
+            "idempotency_key": "first-webapp-order",
+        }
+        with TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "webapp.sqlite3"
+            with patch("bot.main.DATABASE_PATH", database_path), \
+                 patch("bot.main.closed_message", return_value=None), \
+                 patch("bot.main.sync_order_reports", new=AsyncMock()), \
+                 patch("bot.main.notify_admin", new=AsyncMock(return_value=True)):
+                order_id, total, _, _ = await save_and_notify_order(
+                    SimpleNamespace(), payload,
+                    {"id": telegram_id, "first_name": "Said", "username": "said"},
+                )
+
+            profile = get_customer_by_telegram(database_path, telegram_id)
+            self.assertEqual(profile["name"], "Said")
+            self.assertEqual(profile["phone"], "+998901234567")
+            self.assertEqual(len(list_customer_orders(database_path, int(profile["id"]))), 1)
+            self.assertEqual(total, PRODUCTS[product_id]["price"])
 
 
 class RepeatOrderTests(unittest.IsolatedAsyncioTestCase):

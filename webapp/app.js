@@ -501,7 +501,7 @@ form.addEventListener("submit", async (event) => {
     items: PRODUCTS.filter((product) => cart[product.id]).map((product) => ({ id: product.id, quantity: cart[product.id] })),
     name: data.get("name").trim(),
     phone: data.get("phone").trim(),
-    use_saved_profile: profileChoice.hidden || data.get("profile_choice") === "saved",
+    use_saved_profile: !profileChoice.hidden && data.get("profile_choice") === "saved",
     fulfillment: data.get("fulfillment"),
     payment_method: data.get("payment_method"),
     address: data.get("address").trim(),

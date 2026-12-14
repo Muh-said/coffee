@@ -230,6 +230,79 @@ def set_customer_name(database_path: Path, telegram_id: int, name: str) -> None:
         )
 
 
+def register_customer_from_webapp(
+    database_path: Path, telegram_id: int, phone: str, name: str
+) -> dict[str, object] | None:
+    clean_name = name.strip()
+    if not clean_name or len(clean_name) > 100:
+        return None
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(database_path)) as connection:
+        ensure_schema(connection)
+        connection.commit()
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            linked = connection.execute(
+                "SELECT u.id, u.phone, u.name, u.role, u.language FROM users u JOIN telegram_links l ON l.user_id = u.id WHERE l.telegram_id = ? AND l.tenant_id = ?",
+                (telegram_id, TENANT_ID),
+            ).fetchone()
+            if linked:
+                if not str(linked["name"]).strip():
+                    connection.execute(
+                        "UPDATE users SET name = ? WHERE id = ?",
+                        (clean_name, linked["id"]),
+                    )
+                connection.commit()
+                profile = dict(linked)
+                profile["name"] = str(linked["name"]).strip() or clean_name
+                return profile
+
+            user = connection.execute(
+                "SELECT id, role FROM users WHERE tenant_id = ? AND phone = ?",
+                (TENANT_ID, phone),
+            ).fetchone()
+            if user:
+                owner = connection.execute(
+                    "SELECT 1 FROM telegram_links WHERE tenant_id = ? AND user_id = ? LIMIT 1",
+                    (TENANT_ID, user["id"]),
+                ).fetchone()
+                if owner:
+                    connection.rollback()
+                    return None
+                user_id = int(user["id"])
+                role = str(user["role"])
+                connection.execute(
+                    "UPDATE users SET name = ? WHERE id = ?",
+                    (clean_name, user_id),
+                )
+            else:
+                role = "admin" if str(telegram_id) in _admin_ids() else "customer"
+                cursor = connection.execute(
+                    "INSERT INTO users (tenant_id, phone, name, role) VALUES (?, ?, ?, ?)",
+                    (TENANT_ID, phone, clean_name, role),
+                )
+                inserted_id = cursor.lastrowid
+                if inserted_id is None:
+                    raise sqlite3.DatabaseError("Customer ID was not generated.")
+                user_id = int(inserted_id)
+            connection.execute(
+                "INSERT INTO telegram_links (telegram_id, user_id, tenant_id) VALUES (?, ?, ?)",
+                (telegram_id, user_id, TENANT_ID),
+            )
+            connection.commit()
+            return {
+                "id": user_id,
+                "phone": phone,
+                "name": clean_name,
+                "role": role,
+                "language": "uz",
+            }
+        except Exception:
+            connection.rollback()
+            raise
+
+
 def set_customer_language(database_path: Path, telegram_id: int, language: str) -> bool:
     if language not in {"uz", "ru"}:
         return False

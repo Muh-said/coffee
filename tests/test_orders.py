@@ -32,6 +32,7 @@ from bot.order_store import (
     mark_telegram_payment_paid,
     mark_broadcast_blocked,
     record_onboarding_attempt,
+    register_customer_from_webapp,
     save_order,
     set_product_availability,
     set_customer_language,
@@ -158,6 +159,18 @@ class OrderStoreTests(unittest.TestCase):
         self.assertIsNone(get_customer_by_telegram(self.database_path, 101))
         self.assertEqual(len(list_customer_orders(self.database_path, int(profile["id"]))), 1)
         self.assertEqual(get_customer_order(self.database_path, int(profile["id"]), order_id)["total"], 60000)
+
+    def test_webapp_registration_persists_profile_and_rejects_linked_phone_claims(self):
+        profile = register_customer_from_webapp(
+            self.database_path, 12001, "+998901200100", "Said"
+        )
+
+        self.assertEqual(profile["name"], "Said")
+        self.assertEqual(get_customer_by_telegram(self.database_path, 12001)["phone"], "+998901200100")
+        self.assertIsNone(register_customer_from_webapp(
+            self.database_path, 12002, "+998901200100", "Other"
+        ))
+        self.assertEqual(get_customer_by_telegram(self.database_path, 12001)["name"], "Said")
 
     def test_idempotency_key_cannot_be_reused_for_different_order(self):
         profile = link_customer_phone(self.database_path, 102, "+998901234567")
