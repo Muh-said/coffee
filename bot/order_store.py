@@ -6,8 +6,10 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from bot.catalog import PRODUCTS
 from bot.orders import Order, format_price
@@ -126,15 +128,22 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE products ADD COLUMN is_available INTEGER NOT NULL DEFAULT 1"
         )
+    catalog_rows = [
+        (TENANT_ID, key, value["name"], value["price"], value["description"], value["image"])
+        for key, value in PRODUCTS.items()
+    ]
     connection.executemany(
-        """INSERT OR IGNORE INTO products (tenant_id, product_id, name, price)
-           VALUES (?, ?, ?, ?)""",
-        [(TENANT_ID, key, value["name"], value["price"]) for key, value in PRODUCTS.items()],
+        "INSERT OR IGNORE INTO products (tenant_id, product_id, name, price, description, photo_file_id) VALUES (?, ?, ?, ?, ?, ?)",
+        catalog_rows,
+    )
+    connection.executemany(
+        "UPDATE products SET description = CASE WHEN description = '' THEN ? ELSE description END, photo_file_id = CASE WHEN photo_file_id = '' THEN ? ELSE photo_file_id END WHERE tenant_id = ? AND product_id = ? AND created_by IS NULL",
+        [(row[4], row[5], TENANT_ID, row[1]) for row in catalog_rows],
     )
 
 
 def _admin_ids() -> set[str]:
-    values = [os.getenv("ADMIN_IDS", "")]
+    values = [os.getenv("ADMIN_IDS", ""), os.getenv("ADMIN_CHAT_ID", "")]
     return {value.strip() for group in values for value in group.split(",") if value.strip()}
 
 
@@ -767,12 +776,21 @@ def format_order(order_id: str, order: Order, telegram_id: int) -> str:
         for line in order.lines
     )
     fulfillment = "Yetkazib berish" if order.fulfillment == "delivery" else "Olib ketish"
+    try:
+        timezone = ZoneInfo(os.getenv("BUSINESS_TIMEZONE", "Asia/Tashkent"))
+    except ZoneInfoNotFoundError:
+        timezone = ZoneInfo("Asia/Tashkent")
+    payment = {"on_receipt": "Qabul qilganda", "telegram": "Telegram", "click": "Click"}.get(
+        order.payment_method, order.payment_method
+    )
     details = [
         f"☕ <b>Yangi buyurtma #{order_id}</b>",
+        f"Sana/vaqt: {datetime.now(timezone).strftime('%Y-%m-%d %H:%M:%S %Z')}",
         f"Mijoz: {html.escape(order.customer_name)}",
         f"Telefon: {html.escape(order.phone)}",
         f"Telegram ID: <code>{telegram_id}</code>",
         f"Turi: {fulfillment}",
+        f"To'lov: {payment}",
     ]
     if order.address:
         details.append(f"Manzil: {html.escape(order.address)}")

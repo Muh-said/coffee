@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+from io import BytesIO
 import json
 import logging
 import os
@@ -28,11 +29,12 @@ ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
 
 from bot.keyboards import main_menu_keyboard
+from bot.catalog import PRODUCTS
 from bot.business_hours import closed_message
 from bot.business_features import router as business_features_router
 from bot.customer_features import router as customer_features_router
 from bot.google_sheets import retry_pending_order_reports, sync_order_reports
-from bot.notifications import notify_admin
+from bot.notifications import notify_admin, parse_admin_chat_ids
 from bot.orders import InvalidOrder, build_order, format_price
 from bot.order_store import (
     add_saved_address,
@@ -78,7 +80,7 @@ def version_webapp_url(url: str) -> str:
         for key, value in parse_qsl(parsed_url.query, keep_blank_values=True)
         if key != "ui"
     ]
-    query.append(("ui", "coffee-ui-5"))
+    query.append(("ui", "coffee-ui-7"))
     return urlunsplit(parsed_url._replace(query=urlencode(query)))
 
 
@@ -288,8 +290,12 @@ async def save_and_notify_order(
     unavailable_message = closed_message()
     if unavailable_message:
         raise InvalidOrder(unavailable_message)
-    payload["name"] = profile["name"]
-    payload["phone"] = profile["phone"]
+    use_saved_profile = payload.pop("use_saved_profile", True)
+    if not isinstance(use_saved_profile, bool):
+        raise InvalidOrder("Profil tanlovi noto'g'ri.")
+    if use_saved_profile:
+        payload["name"] = profile["name"]
+        payload["phone"] = profile["phone"]
     order = build_order(payload, telegram_name=telegram_name, products=get_products(DATABASE_PATH))
     raw_idempotency_key = cast(Any, payload).get("idempotency_key")
     idempotency_key = (
@@ -422,6 +428,44 @@ async def api_config(request: web.Request) -> web.Response:
     })
 
 
+async def api_products(request: web.Request) -> web.Response:
+    products = get_products(DATABASE_PATH)
+    response_products: list[dict[str, object]] = []
+    for product_id, product in products.items():
+        photo = str(product.get("photo_file_id", ""))
+        default_image = PRODUCTS[product_id]["image"] if product_id in PRODUCTS else ""
+        image = photo if photo.startswith("https://") else (
+            f"/api/products/{product_id}/image" if photo else default_image
+        )
+        response_products.append({
+            "id": product_id,
+            "name": str(product["name"]),
+            "price": int(cast(int, product["price"])),
+            "description": str(product.get("description", "")),
+            "image": image,
+            "is_available": bool(product.get("is_available", True)),
+        })
+    return web.json_response({"products": response_products})
+
+
+async def api_product_image(request: web.Request) -> web.Response:
+    product = get_products(DATABASE_PATH).get(request.match_info["product_id"])
+    photo_id = str(product.get("photo_file_id", "")) if product else ""
+    if not photo_id or photo_id.startswith("https://"):
+        raise web.HTTPNotFound()
+    bot = request.app["bot"]
+    telegram_file = await bot.get_file(photo_id)
+    if not telegram_file.file_path:
+        raise web.HTTPNotFound()
+    image = BytesIO()
+    await bot.download_file(telegram_file.file_path, destination=image)
+    return web.Response(
+        body=image.getvalue(),
+        content_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
 async def index(request: web.Request) -> web.FileResponse:
     return web.FileResponse(request.app["index_path"])
 
@@ -476,6 +520,8 @@ async def main() -> None:
         raise SystemExit("BOT_TOKEN .env faylida ko'rsatilishi kerak.")
     if not ADMIN_CHAT_ID:
         logger.warning("ADMIN_CHAT_ID is empty; order notifications are disabled.")
+    elif not parse_admin_chat_ids(ADMIN_CHAT_ID):
+        logger.error("ADMIN_CHAT_ID contains no valid numeric chat IDs.")
     else:
         try:
             int(ADMIN_CHAT_ID)
@@ -506,6 +552,8 @@ async def main() -> None:
     app["index_path"] = ROOT / "webapp" / "index.html"
     app.router.add_get("/health", health)
     app.router.add_get("/api/config", api_config)
+    app.router.add_get("/api/products", api_products)
+    app.router.add_get("/api/products/{product_id}/image", api_product_image)
     app.router.add_post("/api/orders", api_create_order)
     app.router.add_static("/assets/", ROOT / "webapp", show_index=False)
     app.router.add_get("/", index)

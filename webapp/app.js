@@ -1,4 +1,4 @@
-const PRODUCTS = [
+const DEFAULT_PRODUCTS = [
   { id: "espresso", name: "Espresso", category: "hot", label: "ISSIQ", price: 18000, description: "Kuchli ta'm, sof qahva. 30 ml.", image: "https://images.unsplash.com/photo-1510707577719-ae7c14805e3a?auto=format&fit=crop&w=700&q=80" },
   { id: "americano", name: "Americano", category: "hot", label: "ISSIQ", price: 22000, description: "Espresso va qaynoq suv. 200 ml.", image: "https://images.unsplash.com/photo-1551030173-122aabc4489c?auto=format&fit=crop&w=700&q=80" },
   { id: "cappuccino", name: "Cappuccino", category: "hot", label: "KO‘P TANLANADI", price: 28000, description: "Espresso, sut va yumshoq ko‘pik. 250 ml.", image: "https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=700&q=80" },
@@ -6,6 +6,7 @@ const PRODUCTS = [
   { id: "iced-latte", name: "Iced latte", category: "cold", label: "MUZLI", price: 32000, description: "Espresso, sovuq sut va muz. 350 ml.", image: "https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=700&q=80" },
   { id: "raf", name: "Raf coffee", category: "hot", label: "MAXSUS", price: 34000, description: "Qaymoqli, xushbo‘y va juda mayin. 250 ml.", image: "https://images.unsplash.com/photo-1498804103079-a6351b050096?auto=format&fit=crop&w=700&q=80" },
 ];
+let PRODUCTS = DEFAULT_PRODUCTS;
 
 const localeConfig = window.APP_LOCALES;
 const localeOptions = new Map(localeConfig.locales.map((locale) => [locale.id, locale]));
@@ -28,14 +29,39 @@ const t = (key, values = {}) => {
   let text = currentStrings()[key] ?? localeConfig.strings.uz[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 };
-const productText = (product, field) => localeConfig.products[product.id]?.[field]?.[currentLocale]
-  ?? localeConfig.products[product.id]?.[field]?.uz
-  ?? product[field];
+const profileChoiceCopy = {
+  "uz-Cyrl": { question: "Ботдаги маълумотлардан фойдаланилсинми?", yes: "Ҳа, ботдаги маълумотлар", custom: "Бошқа исм ёки телефон" },
+  uz: { question: "Botdagi ma’lumotlardan foydalanilsinmi?", yes: "Ha, botdagi ma’lumotlar", custom: "Boshqa ism yoki telefon" },
+  ru: { question: "Использовать данные из бота?", yes: "Да, данные из бота", custom: "Другое имя или телефон" },
+  en: { question: "Use the details saved in the bot?", yes: "Yes, use bot details", custom: "Enter another name or phone" },
+  zh: { question: "使用机器人中保存的信息吗？", yes: "是，使用机器人信息", custom: "输入其他姓名或电话" },
+};
+function applyProfileChoiceCopy() {
+  const copy = profileChoiceCopy[currentLocale] || profileChoiceCopy.uz;
+  document.querySelectorAll("[data-profile-text]").forEach((element) => {
+    element.textContent = copy[element.dataset.profileText] || "";
+  });
+}
+const productText = (product, field) => {
+  const original = DEFAULT_PRODUCTS.find((item) => item.id === product.id);
+  const useTranslations = original && product[field] === original[field];
+  return useTranslations
+    ? localeConfig.products[product.id]?.[field]?.[currentLocale]
+      ?? localeConfig.products[product.id]?.[field]?.uz
+      ?? product[field]
+    : product[field];
+};
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[character]));
 const money = (amount) => `${new Intl.NumberFormat(currentLocaleInfo().number).format(amount)} ${currentLocaleInfo().currency}`;
 const grid = document.querySelector("#product-grid");
 const cartBar = document.querySelector("#cart-bar");
 const overlay = document.querySelector("#overlay");
 const form = document.querySelector("#checkout-form");
+const profileChoice = document.querySelector("#profile-choice");
+const profileFields = document.querySelector("#customer-fields");
+const savedProfileSummary = document.querySelector("#saved-profile-summary");
 const telegramPaymentChoice = document.querySelector("#telegram-choice");
 const themeToggle = document.querySelector("#theme-toggle");
 const languageTrigger = document.querySelector("#language-trigger");
@@ -123,6 +149,7 @@ function applyLocale() {
   document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
     element.setAttribute("aria-label", t(element.dataset.i18nAria));
   });
+  applyProfileChoiceCopy();
   const localeInfo = currentLocaleInfo();
   document.querySelector("#language-code").textContent = localeInfo.code;
   document.querySelector("#language-name").textContent = localeInfo.name;
@@ -171,7 +198,7 @@ themeToggle.addEventListener("click", () => {
 function loadCart() {
   try {
     const saved = JSON.parse(localStorage.getItem("coffee-cart") || "{}");
-    return Object.fromEntries(Object.entries(saved).filter(([id, quantity]) => PRODUCTS.some((product) => product.id === id) && Number.isInteger(quantity) && quantity > 0 && quantity <= 20));
+    return Object.fromEntries(Object.entries(saved).filter(([, quantity]) => Number.isInteger(quantity) && quantity > 0 && quantity <= 20));
   } catch {
     return {};
   }
@@ -179,6 +206,37 @@ function loadCart() {
 
 function saveCart() {
   try { localStorage.setItem("coffee-cart", JSON.stringify(cart)); } catch { /* storage may be unavailable */ }
+}
+
+async function loadProductCatalog() {
+  try {
+    const response = await fetch("/api/products", { cache: "no-store" });
+    const result = await response.json();
+    if (response.ok && Array.isArray(result.products)) {
+      const defaults = new Map(DEFAULT_PRODUCTS.map((product) => [product.id, product]));
+      const products = result.products.filter((product) =>
+        product && /^[a-zA-Z0-9_-]{1,64}$/.test(product.id)
+        && typeof product.name === "string" && Number.isSafeInteger(product.price) && product.price > 0,
+      ).map((product) => {
+        const fallback = defaults.get(product.id);
+        const image = typeof product.image === "string" ? product.image : "";
+        return {
+          ...product,
+          category: fallback?.category || "other",
+          label: fallback?.label || "YANGI",
+          image: image.startsWith("/api/products/") || image.startsWith("https://")
+            ? image : fallback?.image || "",
+        };
+      });
+      if (products.length) PRODUCTS = products;
+    }
+  } catch { /* use the bundled catalog when the API is unavailable */ }
+  const availableIds = new Set(PRODUCTS.map((product) => product.id));
+  let cartChanged = false;
+  Object.keys(cart).forEach((id) => {
+    if (!availableIds.has(id)) { delete cart[id]; cartChanged = true; }
+  });
+  if (cartChanged) saveCart();
 }
 
 function restoreCustomerProfile() {
@@ -200,8 +258,25 @@ function saveCustomerProfile() {
   try { localStorage.setItem(customerStorageKey, JSON.stringify(profile)); } catch { /* storage may be unavailable */ }
 }
 
+function applyCustomerProfile(profile) {
+  if (!profile || typeof profile.name !== "string" || typeof profile.phone !== "string") return;
+  document.querySelector("#customer-name").value = profile.name;
+  document.querySelector("#customer-phone").value = profile.phone;
+  savedProfileSummary.textContent = `${t("yourName")}: ${profile.name} · ${t("yourPhone")}: ${profile.phone}`;
+  profileChoice.hidden = false;
+  profileFields.hidden = true;
+}
+
 restoreCustomerProfile();
 form.addEventListener("input", saveCustomerProfile);
+profileChoice.addEventListener("change", (event) => {
+  const input = event.target;
+  if (input.name !== "profile_choice") return;
+  profileFields.hidden = input.value === "saved";
+  profileChoice.querySelectorAll(".fulfillment-option").forEach((label) => {
+    label.classList.toggle("selected", label.contains(input) && input.checked);
+  });
+});
 
 function totalCount() {
   return Object.values(cart).reduce((sum, quantity) => sum + quantity, 0);
@@ -213,11 +288,11 @@ function totalPrice() {
 
 function renderProducts(category = document.querySelector(".category.active")?.dataset.category || "all") {
   grid.innerHTML = PRODUCTS.map((product, index) => `
-    <article class="product-card" data-category="${product.category}" style="animation-delay:${index * 45}ms">
-      <div class="product-photo"><img src="${product.image}" alt="${productText(product, "name")}" loading="lazy" decoding="async"><span class="product-category">${productText(product, "label")}</span></div>
-      <div class="product-info"><div class="product-title-row"><h3 class="product-title">${productText(product, "name")}</h3><span class="product-price">${money(product.price)}</span></div>
-      <p class="product-description">${productText(product, "description")}</p>
-      <button class="product-action" type="button" data-add="${product.id}" aria-pressed="false">${iconSvg("plus")}<span class="action-label"></span></button></div>
+    <article class="product-card" data-category="${escapeHtml(product.category)}" style="animation-delay:${index * 45}ms">
+      <div class="product-photo"><img src="${escapeHtml(product.image)}" alt="${escapeHtml(productText(product, "name"))}" loading="lazy" decoding="async"><span class="product-category">${escapeHtml(productText(product, "label"))}</span></div>
+      <div class="product-info"><div class="product-title-row"><h3 class="product-title">${escapeHtml(productText(product, "name"))}</h3><span class="product-price">${money(product.price)}</span></div>
+      <p class="product-description">${escapeHtml(productText(product, "description"))}</p>
+      <button class="product-action" type="button" data-add="${escapeHtml(product.id)}" aria-pressed="false">${iconSvg("plus")}<span class="action-label"></span></button></div>
     </article>`).join("");
   initIcons(grid);
   PRODUCTS.forEach((product) => renderControl(product.id, false));
@@ -392,12 +467,16 @@ document.querySelector("#request-location").addEventListener("click", () => {
 
 async function loadPaymentConfig() {
   try {
-    const response = await fetch("/api/config", { cache: "no-store" });
+    const response = await fetch("/api/config", {
+      cache: "no-store",
+      headers: telegramWebApp?.initData ? { "X-Telegram-Init-Data": telegramWebApp.initData } : {},
+    });
     const config = await response.json();
     const enabled = response.ok && Boolean(config.telegram_payment_enabled);
     telegramPaymentChoice.hidden = !enabled;
     telegramPaymentChoice.classList.toggle("unavailable", !enabled);
     telegramPaymentChoice.querySelector("input").disabled = !enabled;
+    applyCustomerProfile(config.profile);
   } catch {
     telegramPaymentChoice.hidden = true;
   }
@@ -411,6 +490,7 @@ form.addEventListener("submit", async (event) => {
     items: PRODUCTS.filter((product) => cart[product.id]).map((product) => ({ id: product.id, quantity: cart[product.id] })),
     name: data.get("name").trim(),
     phone: data.get("phone").trim(),
+    use_saved_profile: profileChoice.hidden || data.get("profile_choice") === "saved",
     fulfillment: data.get("fulfillment"),
     payment_method: data.get("payment_method"),
     address: data.get("address").trim(),
@@ -501,7 +581,7 @@ function applyColorScheme() {
   } catch { /* older Telegram clients */ }
 }
 
-applyLocale();
+loadProductCatalog().finally(applyLocale);
 telegramWebApp?.onEvent?.("themeChanged", applyColorScheme);
 systemColorScheme.addEventListener?.("change", applyColorScheme);
 telegramWebApp?.ready();

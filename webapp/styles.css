@@ -104,6 +104,8 @@ h2 { margin-bottom: 0; font-family: var(--serif); font-size: 28px; font-weight: 
 .checkout-total { display: flex; justify-content: space-between; margin: 12px 0 16px; padding: 11px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700; }
 .checkout-total strong { color: var(--red); }
 #checkout-form { display: grid; gap: 7px; }
+.customer-fields { display: grid; gap: 7px; }
+.profile-summary { margin-top: 6px; }
 .field-label { margin-top: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
 input:not([type="radio"]), textarea { width: 100%; min-height: 43px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; outline: none; background: var(--field); color: var(--ink); font-size: 11px; transition: border-color .15s, background-color .18s; }
 input:focus, textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgb(53 90 73 / 12%); }

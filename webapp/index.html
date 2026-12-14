@@ -8,10 +8,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/styles.css?v=coffee-ui-6">
+    <link rel="stylesheet" href="/assets/styles.css?v=coffee-ui-7">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="/assets/locales.js?v=coffee-ui-6"></script>
-    <script src="/assets/app.js?v=coffee-ui-6" defer></script>
+    <script src="/assets/locales.js?v=coffee-ui-7"></script>
+    <script src="/assets/app.js?v=coffee-ui-7" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -86,10 +86,16 @@
         <div class="checkout-items" id="checkout-items"></div>
         <div class="checkout-total"><span data-i18n="total">Jami</span><strong id="checkout-total">0 so‘m</strong></div>
         <form id="checkout-form">
-          <label class="field-label" for="customer-name" data-i18n="yourName">Ismingiz</label>
-          <input id="customer-name" name="name" autocomplete="name" maxlength="80" placeholder="Ismingizni kiriting" data-i18n-placeholder="namePlaceholder" required>
-          <label class="field-label" for="customer-phone" data-i18n="yourPhone">Telefon raqamingiz</label>
-          <input id="customer-phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="+998 90 123 45 67" required>
+          <div class="customer-fields" id="customer-fields">
+            <label class="field-label" for="customer-name" data-i18n="yourName">Ismingiz</label>
+            <input id="customer-name" name="name" autocomplete="name" maxlength="80" placeholder="Ismingizni kiriting" data-i18n-placeholder="namePlaceholder" required>
+            <label class="field-label" for="customer-phone" data-i18n="yourPhone">Telefon raqamingiz</label>
+            <input id="customer-phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="+998 90 123 45 67" required>
+          </div>
+          <fieldset class="fulfillment-field" id="profile-choice" hidden><legend class="field-label" data-profile-text="question">Botdagi ma’lumotlardan foydalanilsinmi?</legend><div class="fulfillment-options">
+            <label class="fulfillment-option selected"><input type="radio" name="profile_choice" value="saved" checked><span data-profile-text="yes">Ha, botdagi ma’lumotlar</span></label>
+            <label class="fulfillment-option"><input type="radio" name="profile_choice" value="custom"><span data-profile-text="custom">Boshqa ism yoki telefon</span></label>
+          </div><p class="form-hint profile-summary" id="saved-profile-summary"></p></fieldset>
           <fieldset class="fulfillment-field"><legend class="field-label" data-i18n="fulfillment">Buyurtmani olish</legend><div class="fulfillment-options">
             <label class="fulfillment-option selected"><input type="radio" name="fulfillment" value="pickup" checked><span data-i18n="pickup">O‘zim olib ketaman</span></label>
             <label class="fulfillment-option"><input type="radio" name="fulfillment" value="delivery"><span data-i18n="delivery">Yetkazib berish</span></label>
