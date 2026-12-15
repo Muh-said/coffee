@@ -33,7 +33,7 @@ from bot.catalog import PRODUCTS
 from bot.business_hours import closed_message
 from bot.business_features import router as business_features_router
 from bot.customer_features import router as customer_features_router
-from bot.google_sheets import retry_pending_order_reports, sync_order_reports
+from bot.google_sheets import record_order_sales, retry_pending_order_reports, sync_order_reports
 from bot.notifications import notify_admin, parse_admin_chat_ids
 from bot.orders import InvalidOrder, build_order, format_delivery_address, format_price
 from bot.order_store import (
@@ -349,6 +349,7 @@ async def save_and_notify_order(
     if is_loyalty_reward_order(DATABASE_PATH, order_id):
         order = replace(order, total=0, payment_method="on_receipt", loyalty_reward=True)
     await sync_order_reports(DATABASE_PATH)
+    await record_order_sales(order)
     admin_notified = await notify_admin(
         bot, ADMIN_CHAT_ID, order_id, order, telegram_id
     )
@@ -428,6 +429,7 @@ async def receive_order(message: Message, bot: Bot) -> None:
             order.address,
         )
     await sync_order_reports(DATABASE_PATH)
+    await record_order_sales(order)
     admin_notified = await notify_admin(
         bot, ADMIN_CHAT_ID, order_id, order, customer.id
     )

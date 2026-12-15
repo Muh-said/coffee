@@ -20,7 +20,7 @@ from aiogram.types import (
 
 from bot.catalog import PRODUCTS
 from bot.business_hours import closed_message
-from bot.google_sheets import sync_order_reports
+from bot.google_sheets import record_order_sales, sync_order_reports
 from bot.keyboards import main_menu_keyboard
 from bot.notifications import notify_admin
 from bot.order_store import (
@@ -676,6 +676,7 @@ async def place_order(
             order.address,
         )
     await sync_order_reports(database_path)
+    await record_order_sales(order)
     admin_notified = await notify_admin(
         bot, admin_chat_id, order_id, order, customer.id
     )

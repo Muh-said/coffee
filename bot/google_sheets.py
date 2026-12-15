@@ -10,10 +10,17 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+import requests
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.service_account import Credentials
+from bot.orders import Order
 
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
+SHEET_WEBHOOK_URL = os.getenv(
+    "SHEET_WEBHOOK_URL",
+    "https://script.google.com/macros/s/AKfycby-_3yoA4t6GNUB3SwfQQTbG558kA2OtFDF89ky0egIqWStBONGSx-R7KTTorUjRXga/exec",
+).strip()
+SALE_SELLER = os.getenv("SALE_SELLER_NAME", "Telegram bot").strip() or "Telegram bot"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 TASHKENT = ZoneInfo("Asia/Tashkent")
 logger = logging.getLogger(__name__)
@@ -47,6 +54,42 @@ REPORT_HEADERS = {
 
 class GoogleSheetsConfigurationError(ValueError):
     pass
+
+
+def record_sale(product: str, quantity: int, price: float, seller: str = "") -> bool:
+    try:
+        payload = {
+            "product": product,
+            "quantity": quantity,
+            "price": price,
+            "total": quantity * price,
+            "seller": seller,
+        }
+        response = requests.post(SHEET_WEBHOOK_URL, json=payload, timeout=15)
+        response.raise_for_status()
+        success = response.json().get("status") == "ok"
+        if not success:
+            logger.warning("Google Sheets sales webhook returned an unexpected status")
+        return success
+    except Exception:
+        logger.exception("Google Sheets sales webhook request failed")
+        return False
+
+
+async def record_order_sales(order: Order, seller: str = SALE_SELLER) -> bool:
+    results = await asyncio.gather(
+        *(
+            asyncio.to_thread(
+                record_sale,
+                line.name,
+                line.quantity,
+                0 if order.loyalty_reward else line.unit_price,
+                seller,
+            )
+            for line in order.lines
+        )
+    )
+    return all(results)
 
 
 def build_report_rows(order: dict[str, Any]) -> dict[str, list[str | int]]:

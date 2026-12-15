@@ -1,11 +1,12 @@
+import asyncio
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from bot.google_sheets import REPORT_HEADERS, _range_path, build_report_rows, sync_pending_orders
+from bot.google_sheets import REPORT_HEADERS, _range_path, build_report_rows, record_order_sales, sync_pending_orders
 from bot.order_store import save_order
 from bot.orders import build_order
 
@@ -78,6 +79,69 @@ class GoogleSheetsSyncTests(unittest.TestCase):
         for title, headers in REPORT_HEADERS.items():
             expected_column = chr(ord("A") + len(headers) - 1)
             self.assertTrue(_range_path(title).endswith(f"A%3A{expected_column}"))
+
+    def test_order_sales_webhook_posts_each_product_line(self):
+        order = build_order(
+            {
+                "items": [
+                    {"id": "latte", "quantity": 2},
+                    {"id": "espresso", "quantity": 1},
+                ],
+                "name": "Ali",
+                "phone": "+998 90 123 45 67",
+                "fulfillment": "pickup",
+                "address": "",
+                "note": "",
+            }
+        )
+        response = Mock()
+        response.json.return_value = {"status": "ok"}
+
+        with patch("bot.google_sheets.requests.post", return_value=response) as post:
+            success = asyncio.run(record_order_sales(order, seller="Telegram bot"))
+
+        self.assertTrue(success)
+        self.assertEqual(post.call_count, 2)
+        payloads = [call.kwargs["json"] for call in post.call_args_list]
+        self.assertCountEqual(
+            [
+                ("Latte", 2, 30000, 60000, "Telegram bot"),
+                ("Espresso", 1, 18000, 18000, "Telegram bot"),
+            ],
+            [
+                (
+                    payload["product"],
+                    payload["quantity"],
+                    payload["price"],
+                    payload["total"],
+                    payload["seller"],
+                )
+                for payload in payloads
+            ],
+        )
+        self.assertTrue(all(call.kwargs["timeout"] == 15 for call in post.call_args_list))
+
+    def test_loyalty_reward_is_recorded_as_a_free_sale(self):
+        order = build_order(
+            {
+                "items": [{"id": "latte", "quantity": 1}],
+                "name": "Ali",
+                "phone": "+998 90 123 45 67",
+                "fulfillment": "pickup",
+                "address": "",
+                "note": "",
+            }
+        )
+        order = order.__class__(**{**order.__dict__, "total": 0, "loyalty_reward": True})
+        response = Mock()
+        response.json.return_value = {"status": "ok"}
+
+        with patch("bot.google_sheets.requests.post", return_value=response) as post:
+            success = asyncio.run(record_order_sales(order, seller="Telegram bot"))
+
+        self.assertTrue(success)
+        self.assertEqual(post.call_args.kwargs["json"]["price"], 0)
+        self.assertEqual(post.call_args.kwargs["json"]["total"], 0)
 
     def test_partial_failure_retries_without_duplicate_rows(self):
         session = FakeSheetsSession()
