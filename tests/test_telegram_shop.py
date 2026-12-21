@@ -18,7 +18,7 @@ from bot.business_features import repeat_last_order, send_broadcast
 from bot.business_hours import closed_message
 from bot.geocoding import reverse_geocode
 from bot.keyboards import main_menu_keyboard
-from bot.main import InvalidInitData, api_config, api_product_image, api_products, normalize_phone, save_and_notify_order, validate_telegram_init_data, version_webapp_url
+from bot.main import InvalidInitData, api_admin_create_product, api_admin_delete_product, api_config, api_product_image, api_products, normalize_phone, save_and_notify_order, validate_telegram_init_data, version_webapp_url
 from bot.notifications import notify_admin
 from bot.orders import build_order, format_delivery_address
 from bot.order_store import create_product, get_customer_by_telegram, get_products, is_admin, link_customer_phone, list_customer_orders, save_order, set_customer_name
@@ -124,6 +124,56 @@ class WebProductApiTests(unittest.IsolatedAsyncioTestCase):
             product = next(item for item in json.loads(products_response.text)["products"] if item["id"] == product_id)
             self.assertEqual(product["image"], f"/api/products/{product_id}/image")
             self.assertEqual(image_response.body, b"image-bytes")
+
+
+class WebAdminProductApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admin_can_create_and_list_hidden_product_but_public_cannot(self):
+        token = "admin-test-token"
+        telegram_id = 9007
+        fields = {
+            "name": "Iced mocha",
+            "price": 36000,
+            "description": "Coffee and chocolate",
+            "category": "cold",
+            "is_available": False,
+            "remove_image": False,
+        }
+        with TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "admin-products.sqlite3"
+            request = SimpleNamespace(headers={
+                "X-Telegram-Init-Data": _signed_init_data(telegram_id, token)
+            })
+            with (
+                patch("bot.main.DATABASE_PATH", database_path),
+                patch("bot.main.BOT_TOKEN", token),
+                patch.dict(os.environ, {"ADMIN_IDS": str(telegram_id), "ADMIN_CHAT_ID": ""}),
+                patch("bot.main._admin_product_form", new=AsyncMock(return_value=(fields, b"image", ".jpg"))),
+                patch("bot.main._save_admin_product_image", new=AsyncMock(return_value="/assets/products/test.jpg")),
+            ):
+                response = await api_admin_create_product(request)
+                product_id = json.loads(response.text)["product_id"]
+                public_products = await api_products(SimpleNamespace(headers={}, query={}))
+                admin_products = await api_products(SimpleNamespace(
+                    headers=request.headers, query={"all": "1"}
+                ))
+
+                self.assertEqual(response.status, 201)
+                self.assertNotIn(product_id, [item["id"] for item in json.loads(public_products.text)["products"]])
+                admin_product = next(
+                    item for item in json.loads(admin_products.text)["products"]
+                    if item["id"] == product_id
+                )
+                self.assertEqual(admin_product["category"], "cold")
+                self.assertEqual(admin_product["image"], "/assets/products/test.jpg")
+
+    async def test_admin_delete_rejects_missing_telegram_auth(self):
+        with TemporaryDirectory() as temp_dir:
+            with patch("bot.main.DATABASE_PATH", Path(temp_dir) / "admin-products.sqlite3"):
+                response = await api_admin_delete_product(SimpleNamespace(
+                    headers={}, match_info={"product_id": "espresso"}
+                ))
+
+        self.assertEqual(response.status, 403)
 
 
 class WebProfileApiTests(unittest.IsolatedAsyncioTestCase):
@@ -279,7 +329,7 @@ class TelegramShopKeyboardTests(unittest.TestCase):
     def test_webapp_url_busts_telegram_cache_and_preserves_existing_query(self):
         self.assertEqual(
             version_webapp_url("https://coffee.example.uz/?source=bot&ui=old"),
-            "https://coffee.example.uz/?source=bot&ui=coffee-ui-10",
+            "https://coffee.example.uz/?source=bot&ui=coffee-ui-11",
         )
 
     def test_persistent_main_keyboard_keeps_only_chat_order_button(self):

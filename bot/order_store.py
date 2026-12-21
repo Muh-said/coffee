@@ -77,6 +77,7 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
             name TEXT NOT NULL,
             price INTEGER NOT NULL CHECK(price > 0),
             description TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'other',
             photo_file_id TEXT NOT NULL DEFAULT '',
             is_active INTEGER NOT NULL DEFAULT 1,
             is_available INTEGER NOT NULL DEFAULT 1,
@@ -131,6 +132,10 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE products ADD COLUMN is_available INTEGER NOT NULL DEFAULT 1"
         )
+    if "category" not in product_columns:
+        connection.execute(
+            "ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT 'other'"
+        )
     catalog_rows = [
         (TENANT_ID, key, value["name"], value["price"], value["description"], value["image"])
         for key, value in PRODUCTS.items()
@@ -160,6 +165,10 @@ def ensure_schema(connection: sqlite3.Connection) -> None:
     connection.executemany(
         "UPDATE products SET description = CASE WHEN description = '' THEN ? ELSE description END, photo_file_id = CASE WHEN photo_file_id = '' THEN ? ELSE photo_file_id END WHERE tenant_id = ? AND product_id = ? AND created_by IS NULL",
         [(row[4], row[5], TENANT_ID, row[1]) for row in catalog_rows],
+    )
+    connection.execute(
+        "UPDATE products SET category = CASE WHEN product_id = 'iced-latte' THEN 'cold' ELSE 'hot' END WHERE tenant_id = ? AND created_by IS NULL AND product_id IN ('espresso', 'americano', 'cappuccino', 'latte', 'iced-latte', 'raf') AND category = 'other'",
+        (TENANT_ID,),
     )
 
 
@@ -365,32 +374,36 @@ def get_products(
     database_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database_path)) as connection, connection:
         ensure_schema(connection)
-        query = "SELECT product_id, name, price, description, photo_file_id, is_available FROM products WHERE tenant_id = ?"
+        query = "SELECT product_id, name, price, description, photo_file_id, is_available, category FROM products WHERE tenant_id = ?"
         if active_only:
             query += " AND is_active = 1"
         if available_only:
             query += " AND is_available = 1"
         rows = connection.execute(query + " ORDER BY created_at, product_id", (TENANT_ID,))
         return {
-            str(row[0]): {"name": str(row[1]), "price": int(row[2]), "description": str(row[3]), "photo_file_id": str(row[4]), "is_available": bool(row[5])}
+            str(row[0]): {"name": str(row[1]), "price": int(row[2]), "description": str(row[3]), "photo_file_id": str(row[4]), "is_available": bool(row[5]), "category": str(row[6])}
             for row in rows
         }
 
 
-def create_product(database_path: Path, name: str, price: int, description: str, photo_file_id: str, created_by: int) -> str:
+def create_product(database_path: Path, name: str, price: int, description: str, photo_file_id: str, created_by: int, category: str = "other") -> str:
+    if category not in {"hot", "cold", "other"}:
+        raise ValueError("Invalid product category.")
     product_id = uuid.uuid4().hex[:12]
     with closing(sqlite3.connect(database_path)) as connection, connection:
         ensure_schema(connection)
         connection.execute(
-            """INSERT INTO products (tenant_id, product_id, name, price, description, photo_file_id, created_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (TENANT_ID, product_id, name, price, description, photo_file_id, created_by),
+                """INSERT INTO products (tenant_id, product_id, name, price, description, category, photo_file_id, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (TENANT_ID, product_id, name, price, description, category, photo_file_id, created_by),
         )
     return product_id
 
 
 def update_product(database_path: Path, product_id: str, field: str, value: str | int) -> bool:
-    if field not in {"name", "price", "description", "photo_file_id"}:
+    if field not in {"name", "price", "description", "photo_file_id", "category"}:
+        return False
+    if field == "category" and value not in {"hot", "cold", "other"}:
         return False
     with closing(sqlite3.connect(database_path)) as connection, connection:
         ensure_schema(connection)

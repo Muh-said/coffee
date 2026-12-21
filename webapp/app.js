@@ -68,6 +68,11 @@ const telegramPaymentChoice = document.querySelector("#telegram-choice");
 const themeToggle = document.querySelector("#theme-toggle");
 const languageTrigger = document.querySelector("#language-trigger");
 const languageMenu = document.querySelector("#language-menu");
+const adminTrigger = document.querySelector("#admin-trigger");
+const adminPanel = document.querySelector("#admin-panel");
+const adminProductOverlay = document.querySelector("#admin-product-overlay");
+const adminProductForm = document.querySelector("#admin-product-form");
+const adminProductList = document.querySelector("#admin-product-list");
 const cart = loadCart();
 const telegramWebApp = window.Telegram?.WebApp;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -76,6 +81,8 @@ let closeTimer;
 let searchTerm = "";
 let activeProductDetailId = null;
 let productDetailReturnFocus = null;
+let editingProductId = null;
+let adminProducts = [];
 let checkoutIdempotencyKey = null;
 let checkoutFingerprint = "";
 try {
@@ -227,9 +234,10 @@ async function loadProductCatalog() {
         const image = typeof product.image === "string" ? product.image : "";
         return {
           ...product,
-          category: fallback?.category || "other",
-          label: fallback?.label || "YANGI",
-          image: image.startsWith("/api/products/") || image.startsWith("https://")
+          category: ["hot", "cold", "other"].includes(product.category)
+            ? product.category : fallback?.category || "other",
+          label: typeof product.label === "string" ? product.label : fallback?.label || "YANGI",
+          image: image.startsWith("/api/products/") || image.startsWith("/assets/") || image.startsWith("https://")
             ? image : fallback?.image || "",
         };
       });
@@ -560,11 +568,157 @@ async function loadPaymentConfig() {
     telegramPaymentChoice.hidden = !enabled;
     telegramPaymentChoice.classList.toggle("unavailable", !enabled);
     telegramPaymentChoice.querySelector("input").disabled = !enabled;
+    adminTrigger.hidden = !config.is_admin;
     applyCustomerProfile(config.profile);
   } catch {
     telegramPaymentChoice.hidden = true;
+    adminTrigger.hidden = true;
   }
 }
+
+function renderAdminProducts() {
+  const query = document.querySelector("#admin-product-search").value.trim().toLocaleLowerCase();
+  const products = adminProducts.filter((product) => product.name.toLocaleLowerCase().includes(query));
+  adminProductList.innerHTML = products.length ? products.map((product) => `
+    <article class="admin-product-row" data-product-id="${escapeHtml(product.id)}">
+      <img class="admin-product-image" src="${escapeHtml(product.image || "")}" alt="" loading="lazy">
+      <div class="admin-product-copy"><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.description || "")}</p><small>${money(product.price)}</small></div>
+      <span class="admin-status ${product.is_available ? "available" : "unavailable"}">${product.is_available ? "Sotuvda" : "Tugagan"}</span>
+      <div class="admin-product-actions">
+        <button class="admin-secondary-button" type="button" data-admin-availability="${product.is_available ? "false" : "true"}" title="${product.is_available ? "Sotuvdan olish" : "Sotuvga chiqarish"}" aria-label="${product.is_available ? "Sotuvdan olish" : "Sotuvga chiqarish"}">${product.is_available ? "−" : "+"}</button>
+        <button class="admin-secondary-button" type="button" data-admin-edit title="Tahrirlash" aria-label="Tahrirlash">✎</button>
+        <button class="admin-secondary-button danger" type="button" data-admin-delete title="O‘chirish" aria-label="O‘chirish">×</button>
+      </div>
+    </article>`).join("") : `<p class="admin-empty">Mahsulot topilmadi.</p>`;
+}
+
+async function refreshAdminProducts() {
+  const feedback = document.querySelector("#admin-feedback");
+  feedback.textContent = "Yuklanmoqda…";
+  try {
+    const response = await fetch("/api/products?all=1", {
+      cache: "no-store",
+      headers: { "X-Telegram-Init-Data": telegramWebApp?.initData || "" },
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Mahsulotlar yuklanmadi.");
+    adminProducts = result.products;
+    renderAdminProducts();
+    feedback.textContent = `${adminProducts.length} ta mahsulot`;
+  } catch (error) {
+    feedback.textContent = error.message || "Mahsulotlar yuklanmadi.";
+  }
+}
+
+function openAdminProductForm(product = null) {
+  editingProductId = product?.id || null;
+  adminProductForm.reset();
+  adminProductForm.elements.namedItem("name").value = product?.name || "";
+  adminProductForm.elements.namedItem("price").value = product?.price || "";
+  adminProductForm.elements.namedItem("description").value = product?.description || "";
+  adminProductForm.elements.namedItem("category").value = product?.category || "hot";
+  adminProductForm.elements.namedItem("is_available").checked = product?.is_available !== false;
+  adminProductForm.elements.namedItem("image").required = !product;
+  document.querySelector("#admin-remove-image").closest("label").hidden = !product;
+  document.querySelector("#admin-product-form-error").textContent = "";
+  document.querySelector("#admin-product-title").textContent = product ? "Mahsulotni tahrirlash" : "Yangi mahsulot";
+  document.querySelector("#admin-product-submit").textContent = product ? "Saqlash" : "Mahsulot qo‘shish";
+  adminProductOverlay.hidden = false;
+  document.body.style.overflow = "hidden";
+  adminProductForm.elements.namedItem("name").focus();
+}
+
+function closeAdminProductForm() {
+  adminProductOverlay.hidden = true;
+  if (overlay.hidden && productDetailOverlay.hidden) document.body.style.overflow = "";
+}
+
+async function reloadCatalogAfterAdminChange() {
+  await loadProductCatalog();
+  applyLocale();
+  await refreshAdminProducts();
+}
+
+adminTrigger.addEventListener("click", async () => {
+  adminPanel.hidden = !adminPanel.hidden;
+  if (!adminPanel.hidden) {
+    adminPanel.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    await refreshAdminProducts();
+  }
+});
+document.querySelector("#admin-close").addEventListener("click", () => {
+  adminPanel.hidden = true;
+  document.querySelector("#top").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
+});
+document.querySelector("#admin-refresh").addEventListener("click", refreshAdminProducts);
+document.querySelector("#admin-add-product").addEventListener("click", () => openAdminProductForm());
+document.querySelector("#admin-product-cancel").addEventListener("click", closeAdminProductForm);
+document.querySelector("#admin-product-cancel-bottom").addEventListener("click", closeAdminProductForm);
+adminProductOverlay.addEventListener("click", (event) => {
+  if (event.target === adminProductOverlay) closeAdminProductForm();
+});
+document.querySelector("#admin-product-search").addEventListener("input", renderAdminProducts);
+adminProductList.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-admin-edit],[data-admin-delete],[data-admin-availability]");
+  if (!button) return;
+  const row = button.closest("[data-product-id]");
+  const product = adminProducts.find((item) => item.id === row?.dataset.productId);
+  if (!product) return;
+  const headers = { "X-Telegram-Init-Data": telegramWebApp?.initData || "" };
+  const url = `/api/admin/products/${encodeURIComponent(product.id)}`;
+  try {
+    if (button.hasAttribute("data-admin-edit")) {
+      openAdminProductForm(product);
+      return;
+    }
+    let response;
+    if (button.hasAttribute("data-admin-delete")) {
+      if (!window.confirm(`“${product.name}” mahsuloti o‘chirilsinmi?`)) return;
+      response = await fetch(url, { method: "DELETE", headers });
+    } else {
+      const data = new FormData();
+      data.set("name", product.name);
+      data.set("price", String(product.price));
+      data.set("description", product.description || "");
+      data.set("category", product.category || "other");
+      data.set("is_available", button.dataset.adminAvailability);
+      response = await fetch(url, { method: "PUT", headers, body: data });
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Mahsulot o‘zgartirilmadi.");
+    await reloadCatalogAfterAdminChange();
+  } catch (error) {
+    document.querySelector("#admin-feedback").textContent = error.message || "Amal bajarilmadi.";
+  }
+});
+adminProductForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.querySelector("#admin-product-submit");
+  button.disabled = true;
+  try {
+    const data = new FormData(adminProductForm);
+    data.set("is_available", adminProductForm.elements.namedItem("is_available").checked ? "true" : "false");
+    data.set("remove_image", document.querySelector("#admin-remove-image").checked ? "true" : "false");
+    const headers = { "X-Telegram-Init-Data": telegramWebApp?.initData || "" };
+    const url = editingProductId
+      ? `/api/admin/products/${encodeURIComponent(editingProductId)}`
+      : "/api/admin/products";
+    const response = await fetch(url, {
+      method: editingProductId ? "PUT" : "POST",
+      headers,
+      body: data,
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Mahsulot saqlanmadi.");
+    closeAdminProductForm();
+    await reloadCatalogAfterAdminChange();
+    showToast("Mahsulot saqlandi.");
+  } catch (error) {
+    document.querySelector("#admin-product-form-error").textContent = error.message || "Mahsulot saqlanmadi.";
+  } finally {
+    button.disabled = false;
+  }
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
