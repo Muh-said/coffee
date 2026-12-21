@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#f6f3eb">
+    <meta name="theme-color" content="#edf0e9">
     <title>Coffee | Qahva va kayfiyat</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/styles.css?v=coffee-ui-9">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/assets/styles.css?v=coffee-ui-10">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="/assets/locales.js?v=coffee-ui-9"></script>
-    <script src="/assets/app.js?v=coffee-ui-9" defer></script>
+    <script src="/assets/locales.js?v=coffee-ui-10"></script>
+    <script src="/assets/app.js?v=coffee-ui-10" defer></script>
   </head>
   <body>
     <main class="page-shell">
@@ -44,23 +44,26 @@
       </header>
 
       <section class="hero" id="top" aria-labelledby="hero-title">
+        <img class="hero-art" src="https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1800&q=85" alt="" aria-hidden="true" fetchpriority="high">
         <div class="hero-copy">
           <p class="eyebrow" data-i18n="heroEyebrow">YANGI DAMLANGAN, SIZ UCHUN</p>
           <h1 id="hero-title" data-i18n-html="heroTitle">Kuningizga<br><em>mazali tanaffus.</em></h1>
           <p class="hero-note" data-i18n="heroNote">Sevimli qahvangizni tanlang. Qolganini biz tayyorlaymiz.</p>
           <a class="hero-link" href="#menu"><span data-i18n="menuLink">Menyuni ko‘rish</span> <span aria-hidden="true">↓</span></a>
+          <div class="hero-signature"><span id="hero-drink-count">6</span><span data-i18n="drinksLabel">ichimlik</span><i></i><span data-i18n="deliveryTime">15–25 daq</span></div>
         </div>
-        <div class="hero-image" role="img" aria-label="Yangi tayyorlangan sutli qahva" data-i18n-aria="heroImage">
-          <span class="hero-stamp" data-i18n-html="heroStamp">YANGI<br>DAMLANGAN</span>
-          <span class="hero-image-caption" data-i18n="heroCaption">Har piyolada mehr bor.</span>
-        </div>
-        <span class="hero-index" aria-hidden="true">01 — 06</span>
+        <span class="hero-index" aria-hidden="true">TOSHKENT · COFFEE</span>
       </section>
 
       <section class="menu-section" id="menu" aria-labelledby="menu-title">
         <div class="section-heading">
           <div><p class="eyebrow" data-i18n="menuEyebrow">BIZNING TANLOV</p><h2 id="menu-title" data-i18n="menuTitle">Bugungi menyu</h2></div>
           <span class="menu-count" data-i18n-count="drinks">6 ta ichimlik</span>
+        </div>
+        <div class="catalog-search">
+          <label class="visually-hidden" for="product-query" data-i18n="searchLabel">Qahva nomi</label>
+          <input id="product-query" type="search" placeholder="Qahva nomini qidiring" data-i18n-placeholder="searchPlaceholder" autocomplete="off">
+          <button id="product-search" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><span data-i18n="search">Qidirish</span></button>
         </div>
         <nav class="categories" aria-label="Ichimlik turi" data-i18n-aria="categoryLabel">
           <button class="category active" type="button" data-category="all" data-i18n="all">Barchasi</button>
@@ -69,6 +72,28 @@
         </nav>
         <div class="product-grid" id="product-grid" aria-live="polite"></div>
       </section>
+
+      <div class="overlay product-detail-overlay" id="product-detail-overlay" hidden>
+        <section class="checkout-sheet product-detail-sheet" role="dialog" aria-modal="true" aria-labelledby="product-detail-title">
+          <div class="sheet-grip" aria-hidden="true"></div>
+          <header class="sheet-header">
+            <h2 id="product-detail-title"></h2>
+            <button class="close-button" id="close-product-detail" type="button" aria-label="Yopish" data-i18n-aria="close">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </header>
+          <div class="product-detail-content">
+            <img class="product-detail-image" id="product-detail-image" alt="">
+            <div class="product-detail-info">
+              <p class="product-detail-description" id="product-detail-description"></p>
+              <div class="product-detail-price-row"><span id="product-detail-label"></span><strong class="product-price" id="product-detail-price"></strong></div>
+              <button class="submit-order product-detail-add" id="product-detail-add" type="button">
+                <span class="action-label"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <footer class="footer"><span>coffee.</span><span data-i18n="footer">Yaxshi qahva. Yaxshi kun.</span></footer>
     </main>
