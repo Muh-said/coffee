@@ -1,5 +1,6 @@
 import unittest
 import sqlite3
+import os
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ from bot.orders import InvalidOrder, build_order
 from bot.order_store import (
     TENANT_ID,
     add_courier,
+    add_admin,
     add_saved_address,
     claim_delivery_order,
     create_product,
@@ -24,6 +26,7 @@ from bot.order_store import (
     get_products,
     ensure_schema,
     is_admin,
+    list_removable_admins,
     is_courier,
     is_loyalty_reward_order,
     link_customer_phone,
@@ -36,6 +39,7 @@ from bot.order_store import (
     mark_broadcast_blocked,
     record_onboarding_attempt,
     register_customer_from_webapp,
+    remove_admin,
     save_order,
     set_product_availability,
     set_customer_language,
@@ -143,6 +147,21 @@ class OrderStoreTests(unittest.TestCase):
             "address": "",
             "note": "",
         })
+
+    def test_primary_admin_can_add_and_remove_database_admins(self):
+        with patch.dict(os.environ, {"ADMIN_IDS": "7001", "ADMIN_CHAT_ID": ""}):
+            self.assertTrue(add_admin(self.database_path, 7002, 7001))
+            self.assertTrue(is_admin(self.database_path, 7002))
+            self.assertEqual(list_removable_admins(self.database_path), [7002])
+            self.assertFalse(add_admin(self.database_path, 7001, 7001))
+            self.assertFalse(remove_admin(self.database_path, 7001, 7001))
+            self.assertTrue(remove_admin(self.database_path, 7002, 7001))
+            self.assertFalse(is_admin(self.database_path, 7002))
+
+    def test_non_primary_admin_cannot_manage_admins(self):
+        with patch.dict(os.environ, {"ADMIN_IDS": "7001", "ADMIN_CHAT_ID": ""}):
+            self.assertFalse(add_admin(self.database_path, 7003, 7002))
+            self.assertFalse(remove_admin(self.database_path, 7001, 7002))
 
     def test_catalog_migration_restores_coffee_and_hides_samsa(self):
         with closing(sqlite3.connect(self.database_path)) as connection, connection:
