@@ -26,7 +26,7 @@ let currentLocale = initialLocale();
 const currentLocaleInfo = () => localeOptions.get(currentLocale) || localeOptions.get("uz");
 const currentStrings = () => localeConfig.strings[currentLocale] || localeConfig.strings.uz;
 const t = (key, values = {}) => {
-  let text = currentStrings()[key] ?? localeConfig.uiStrings?.[key]?.[currentLocale] ?? localeConfig.strings.uz[key] ?? key;
+  let text = currentStrings()[key] ?? localeConfig.strings.uz[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
 };
 const profileChoiceCopy = {
@@ -58,8 +58,6 @@ const money = (amount) => `${new Intl.NumberFormat(currentLocaleInfo().number).f
 const grid = document.querySelector("#product-grid");
 const cartBar = document.querySelector("#cart-bar");
 const overlay = document.querySelector("#overlay");
-const productDetailOverlay = document.querySelector("#product-detail-overlay");
-const productQuery = document.querySelector("#product-query");
 const form = document.querySelector("#checkout-form");
 const profileChoice = document.querySelector("#profile-choice");
 const profileFields = document.querySelector("#customer-fields");
@@ -68,21 +66,11 @@ const telegramPaymentChoice = document.querySelector("#telegram-choice");
 const themeToggle = document.querySelector("#theme-toggle");
 const languageTrigger = document.querySelector("#language-trigger");
 const languageMenu = document.querySelector("#language-menu");
-const adminTrigger = document.querySelector("#admin-trigger");
-const adminPanel = document.querySelector("#admin-panel");
-const adminProductOverlay = document.querySelector("#admin-product-overlay");
-const adminProductForm = document.querySelector("#admin-product-form");
-const adminProductList = document.querySelector("#admin-product-list");
 const cart = loadCart();
 const telegramWebApp = window.Telegram?.WebApp;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let toastTimer;
 let closeTimer;
-let searchTerm = "";
-let activeProductDetailId = null;
-let productDetailReturnFocus = null;
-let editingProductId = null;
-let adminProducts = [];
 let checkoutIdempotencyKey = null;
 let checkoutFingerprint = "";
 try {
@@ -234,10 +222,9 @@ async function loadProductCatalog() {
         const image = typeof product.image === "string" ? product.image : "";
         return {
           ...product,
-          category: ["hot", "cold", "other"].includes(product.category)
-            ? product.category : fallback?.category || "other",
-          label: typeof product.label === "string" ? product.label : fallback?.label || "YANGI",
-          image: image.startsWith("/api/products/") || image.startsWith("/assets/") || image.startsWith("https://")
+          category: fallback?.category || "other",
+          label: fallback?.label || "YANGI",
+          image: image.startsWith("/api/products/") || image.startsWith("https://")
             ? image : fallback?.image || "",
         };
       });
@@ -307,23 +294,30 @@ function totalPrice() {
 }
 
 function renderProducts(category = document.querySelector(".category.active")?.dataset.category || "all") {
-  const visibleProducts = PRODUCTS.filter((product) =>
-    (category === "all" || product.category === category)
-    && ["name", "description", "label"].some((field) =>
-      String(productText(product, field) || "").toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase()),
-    ),
-  );
-  grid.innerHTML = visibleProducts.length ? visibleProducts.map((product, index) => `
+  grid.innerHTML = PRODUCTS.map((product, index) => `
     <article class="product-card" data-category="${escapeHtml(product.category)}" style="animation-delay:${index * 45}ms">
-      <div class="product-photo"><button class="product-image-open" type="button" data-open-product="${escapeHtml(product.id)}" aria-label="${escapeHtml(t("viewDetails", { name: productText(product, "name") }))}"><img src="${escapeHtml(product.image)}" alt="${escapeHtml(productText(product, "name"))}" loading="lazy" decoding="async"></button><span class="product-category">${escapeHtml(productText(product, "label"))}</span></div>
-      <div class="product-info"><div class="product-title-row"><h3 class="product-title"><button class="product-title-open" type="button" data-open-product="${escapeHtml(product.id)}">${escapeHtml(productText(product, "name"))}</button></h3><span class="product-price">${money(product.price)}</span></div>
+      <div class="product-photo"><img src="${escapeHtml(product.image)}" alt="${escapeHtml(productText(product, "name"))}" loading="lazy" decoding="async"><span class="product-category">${escapeHtml(productText(product, "label"))}</span></div>
+      <div class="product-info"><div class="product-title-row"><h3 class="product-title">${escapeHtml(productText(product, "name"))}</h3><span class="product-price">${money(product.price)}</span></div>
       <p class="product-description">${escapeHtml(productText(product, "description"))}</p>
       <button class="product-action" type="button" data-add="${escapeHtml(product.id)}" aria-pressed="false">${iconSvg("plus")}<span class="action-label"></span></button></div>
-    </article>`).join("") : `<p class="empty-results">${escapeHtml(t("noResults"))}</p>`;
+    </article>`).join("");
   initIcons(grid);
-  visibleProducts.forEach((product) => renderControl(product.id, false));
-  document.querySelector(".menu-count").textContent = t("drinksCount", { count: visibleProducts.length });
-  document.querySelector("#hero-drink-count").textContent = PRODUCTS.length;
+  PRODUCTS.forEach((product) => renderControl(product.id, false));
+
+  let visible = 0;
+  grid.querySelectorAll(".product-card").forEach((card) => {
+    const show = category === "all" || card.dataset.category === category;
+    if (show && card.hidden) {
+      card.hidden = false;
+      card.classList.remove("entering");
+      void card.offsetWidth;
+      card.classList.add("entering");
+    } else if (!show) {
+      card.hidden = true;
+    }
+    if (show) visible += 1;
+  });
+  document.querySelector(".menu-count").textContent = t("drinksCount", { count: visible });
 }
 
 function renderCart() {
@@ -365,53 +359,12 @@ function renderSheetLines() {
 
 function renderControl(id, animate = true) {
   const button = grid.querySelector(`[data-add="${id}"]`);
+  if (!button) return;
   const quantity = cart[id] || 0;
-  if (button) {
-    button.classList.toggle("in-cart", quantity > 0);
-    button.setAttribute("aria-pressed", String(quantity > 0));
-    button.querySelector(".action-label").textContent = quantity ? t("inCart", { count: quantity }) : t("addToCart");
-    setIcon(button.querySelector("svg.ico"), quantity ? "check" : "plus", animate);
-  }
-  if (activeProductDetailId === id && !productDetailOverlay.hidden) {
-    const detailButton = document.querySelector("#product-detail-add");
-    detailButton.classList.toggle("in-cart", quantity > 0);
-    detailButton.setAttribute("aria-pressed", String(quantity > 0));
-    detailButton.querySelector(".action-label").textContent = quantity ? t("inCart", { count: quantity }) : t("addToCart");
-  }
-}
-
-function renderProductDetail(id) {
-  const product = PRODUCTS.find((item) => item.id === id);
-  if (!product) return;
-  document.querySelector("#product-detail-title").textContent = productText(product, "name");
-  const image = document.querySelector("#product-detail-image");
-  image.src = product.image || "";
-  image.alt = productText(product, "name");
-  document.querySelector("#product-detail-description").textContent = productText(product, "description");
-  document.querySelector("#product-detail-label").textContent = productText(product, "label");
-  document.querySelector("#product-detail-price").textContent = money(product.price);
-  const button = document.querySelector("#product-detail-add");
-  button.dataset.add = product.id;
-  renderControl(id, false);
-}
-
-function openProductDetail(id) {
-  if (!PRODUCTS.some((product) => product.id === id)) return;
-  productDetailReturnFocus = document.activeElement;
-  activeProductDetailId = id;
-  renderProductDetail(id);
-  productDetailOverlay.hidden = false;
-  document.body.style.overflow = "hidden";
-  document.querySelector("#close-product-detail").focus();
-}
-
-function closeProductDetail() {
-  if (productDetailOverlay.hidden) return;
-  productDetailOverlay.hidden = true;
-  activeProductDetailId = null;
-  if (overlay.hidden) document.body.style.overflow = "";
-  if (productDetailReturnFocus?.isConnected) productDetailReturnFocus.focus();
-  productDetailReturnFocus = null;
+  button.classList.toggle("in-cart", quantity > 0);
+  button.setAttribute("aria-pressed", String(quantity > 0));
+  button.querySelector(".action-label").textContent = quantity ? t("inCart", { count: quantity }) : t("addToCart");
+  setIcon(button.querySelector("svg.ico"), quantity ? "check" : "plus", animate);
 }
 
 function setQuantity(id, quantity) {
@@ -451,29 +404,6 @@ document.querySelector(".categories").addEventListener("click", (event) => {
   document.querySelectorAll(".category").forEach((item) => item.classList.toggle("active", item === button));
   renderProducts(button.dataset.category);
   telegramWebApp?.HapticFeedback?.impactOccurred?.("light");
-});
-
-productQuery.addEventListener("input", () => {
-  searchTerm = productQuery.value.trim();
-  renderProducts();
-});
-document.querySelector("#product-search").addEventListener("click", () => {
-  searchTerm = productQuery.value.trim();
-  renderProducts();
-  productQuery.focus();
-});
-productQuery.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") document.querySelector("#product-search").click();
-});
-
-document.addEventListener("click", (event) => {
-  const trigger = event.target.closest("[data-open-product]");
-  if (trigger) openProductDetail(trigger.dataset.openProduct);
-  if (event.target === productDetailOverlay) closeProductDetail();
-});
-document.querySelector("#close-product-detail").addEventListener("click", closeProductDetail);
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !productDetailOverlay.hidden) closeProductDetail();
 });
 
 function openCheckout() {
@@ -568,157 +498,11 @@ async function loadPaymentConfig() {
     telegramPaymentChoice.hidden = !enabled;
     telegramPaymentChoice.classList.toggle("unavailable", !enabled);
     telegramPaymentChoice.querySelector("input").disabled = !enabled;
-    adminTrigger.hidden = !config.is_admin;
     applyCustomerProfile(config.profile);
   } catch {
     telegramPaymentChoice.hidden = true;
-    adminTrigger.hidden = true;
   }
 }
-
-function renderAdminProducts() {
-  const query = document.querySelector("#admin-product-search").value.trim().toLocaleLowerCase();
-  const products = adminProducts.filter((product) => product.name.toLocaleLowerCase().includes(query));
-  adminProductList.innerHTML = products.length ? products.map((product) => `
-    <article class="admin-product-row" data-product-id="${escapeHtml(product.id)}">
-      <img class="admin-product-image" src="${escapeHtml(product.image || "")}" alt="" loading="lazy">
-      <div class="admin-product-copy"><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.description || "")}</p><small>${money(product.price)}</small></div>
-      <span class="admin-status ${product.is_available ? "available" : "unavailable"}">${product.is_available ? "Sotuvda" : "Tugagan"}</span>
-      <div class="admin-product-actions">
-        <button class="admin-secondary-button" type="button" data-admin-availability="${product.is_available ? "false" : "true"}" title="${product.is_available ? "Sotuvdan olish" : "Sotuvga chiqarish"}" aria-label="${product.is_available ? "Sotuvdan olish" : "Sotuvga chiqarish"}">${product.is_available ? "−" : "+"}</button>
-        <button class="admin-secondary-button" type="button" data-admin-edit title="Tahrirlash" aria-label="Tahrirlash">✎</button>
-        <button class="admin-secondary-button danger" type="button" data-admin-delete title="O‘chirish" aria-label="O‘chirish">×</button>
-      </div>
-    </article>`).join("") : `<p class="admin-empty">Mahsulot topilmadi.</p>`;
-}
-
-async function refreshAdminProducts() {
-  const feedback = document.querySelector("#admin-feedback");
-  feedback.textContent = "Yuklanmoqda…";
-  try {
-    const response = await fetch("/api/products?all=1", {
-      cache: "no-store",
-      headers: { "X-Telegram-Init-Data": telegramWebApp?.initData || "" },
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Mahsulotlar yuklanmadi.");
-    adminProducts = result.products;
-    renderAdminProducts();
-    feedback.textContent = `${adminProducts.length} ta mahsulot`;
-  } catch (error) {
-    feedback.textContent = error.message || "Mahsulotlar yuklanmadi.";
-  }
-}
-
-function openAdminProductForm(product = null) {
-  editingProductId = product?.id || null;
-  adminProductForm.reset();
-  adminProductForm.elements.namedItem("name").value = product?.name || "";
-  adminProductForm.elements.namedItem("price").value = product?.price || "";
-  adminProductForm.elements.namedItem("description").value = product?.description || "";
-  adminProductForm.elements.namedItem("category").value = product?.category || "hot";
-  adminProductForm.elements.namedItem("is_available").checked = product?.is_available !== false;
-  adminProductForm.elements.namedItem("image").required = !product;
-  document.querySelector("#admin-remove-image").closest("label").hidden = !product;
-  document.querySelector("#admin-product-form-error").textContent = "";
-  document.querySelector("#admin-product-title").textContent = product ? "Mahsulotni tahrirlash" : "Yangi mahsulot";
-  document.querySelector("#admin-product-submit").textContent = product ? "Saqlash" : "Mahsulot qo‘shish";
-  adminProductOverlay.hidden = false;
-  document.body.style.overflow = "hidden";
-  adminProductForm.elements.namedItem("name").focus();
-}
-
-function closeAdminProductForm() {
-  adminProductOverlay.hidden = true;
-  if (overlay.hidden && productDetailOverlay.hidden) document.body.style.overflow = "";
-}
-
-async function reloadCatalogAfterAdminChange() {
-  await loadProductCatalog();
-  applyLocale();
-  await refreshAdminProducts();
-}
-
-adminTrigger.addEventListener("click", async () => {
-  adminPanel.hidden = !adminPanel.hidden;
-  if (!adminPanel.hidden) {
-    adminPanel.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-    await refreshAdminProducts();
-  }
-});
-document.querySelector("#admin-close").addEventListener("click", () => {
-  adminPanel.hidden = true;
-  document.querySelector("#top").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
-});
-document.querySelector("#admin-refresh").addEventListener("click", refreshAdminProducts);
-document.querySelector("#admin-add-product").addEventListener("click", () => openAdminProductForm());
-document.querySelector("#admin-product-cancel").addEventListener("click", closeAdminProductForm);
-document.querySelector("#admin-product-cancel-bottom").addEventListener("click", closeAdminProductForm);
-adminProductOverlay.addEventListener("click", (event) => {
-  if (event.target === adminProductOverlay) closeAdminProductForm();
-});
-document.querySelector("#admin-product-search").addEventListener("input", renderAdminProducts);
-adminProductList.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-admin-edit],[data-admin-delete],[data-admin-availability]");
-  if (!button) return;
-  const row = button.closest("[data-product-id]");
-  const product = adminProducts.find((item) => item.id === row?.dataset.productId);
-  if (!product) return;
-  const headers = { "X-Telegram-Init-Data": telegramWebApp?.initData || "" };
-  const url = `/api/admin/products/${encodeURIComponent(product.id)}`;
-  try {
-    if (button.hasAttribute("data-admin-edit")) {
-      openAdminProductForm(product);
-      return;
-    }
-    let response;
-    if (button.hasAttribute("data-admin-delete")) {
-      if (!window.confirm(`“${product.name}” mahsuloti o‘chirilsinmi?`)) return;
-      response = await fetch(url, { method: "DELETE", headers });
-    } else {
-      const data = new FormData();
-      data.set("name", product.name);
-      data.set("price", String(product.price));
-      data.set("description", product.description || "");
-      data.set("category", product.category || "other");
-      data.set("is_available", button.dataset.adminAvailability);
-      response = await fetch(url, { method: "PUT", headers, body: data });
-    }
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Mahsulot o‘zgartirilmadi.");
-    await reloadCatalogAfterAdminChange();
-  } catch (error) {
-    document.querySelector("#admin-feedback").textContent = error.message || "Amal bajarilmadi.";
-  }
-});
-adminProductForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const button = document.querySelector("#admin-product-submit");
-  button.disabled = true;
-  try {
-    const data = new FormData(adminProductForm);
-    data.set("is_available", adminProductForm.elements.namedItem("is_available").checked ? "true" : "false");
-    data.set("remove_image", document.querySelector("#admin-remove-image").checked ? "true" : "false");
-    const headers = { "X-Telegram-Init-Data": telegramWebApp?.initData || "" };
-    const url = editingProductId
-      ? `/api/admin/products/${encodeURIComponent(editingProductId)}`
-      : "/api/admin/products";
-    const response = await fetch(url, {
-      method: editingProductId ? "PUT" : "POST",
-      headers,
-      body: data,
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Mahsulot saqlanmadi.");
-    closeAdminProductForm();
-    await reloadCatalogAfterAdminChange();
-    showToast("Mahsulot saqlandi.");
-  } catch (error) {
-    document.querySelector("#admin-product-form-error").textContent = error.message || "Mahsulot saqlanmadi.";
-  } finally {
-    button.disabled = false;
-  }
-});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -816,7 +600,7 @@ function applyColorScheme() {
   try { savedTheme = localStorage.getItem("coffee-theme") || ""; } catch { /* storage may be unavailable */ }
   const scheme = savedTheme || telegramWebApp?.colorScheme || (systemColorScheme.matches ? "dark" : "light");
   document.documentElement.dataset.theme = scheme;
-  const background = scheme === "dark" ? "#101b18" : "#edf0e9";
+  const background = scheme === "dark" ? "#191c19" : "#f6f3eb";
   themeToggle.setAttribute("aria-pressed", String(scheme === "dark"));
   themeToggle.setAttribute("aria-label", t(scheme === "dark" ? "switchToLight" : "switchToDark"));
   document.querySelector('meta[name="theme-color"]').content = background;

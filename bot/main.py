@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import time
-import uuid
 from dataclasses import replace
 from pathlib import Path
 from collections.abc import Awaitable, Callable
@@ -39,8 +38,6 @@ from bot.notifications import notify_admin, parse_admin_chat_ids
 from bot.orders import InvalidOrder, build_order, format_delivery_address, format_price
 from bot.order_store import (
     add_saved_address,
-    create_product,
-    deactivate_product,
     get_customer_by_telegram,
     get_products,
     is_admin,
@@ -50,10 +47,8 @@ from bot.order_store import (
     register_customer_from_webapp,
     record_onboarding_attempt,
     save_order,
-    set_product_availability,
     set_customer_language,
     set_customer_name,
-    update_product,
 )
 from bot.telegram_shop import router as shop_router
 from bot.operations import router as operations_router
@@ -86,19 +81,11 @@ def version_webapp_url(url: str) -> str:
         for key, value in parse_qsl(parsed_url.query, keep_blank_values=True)
         if key != "ui"
     ]
-    query.append(("ui", "coffee-ui-11"))
+    query.append(("ui", "coffee-ui-9"))
     return urlunsplit(parsed_url._replace(query=urlencode(query)))
 
 
 WEBAPP_URL = version_webapp_url(WEBAPP_BASE_URL)
-PRODUCT_LABELS = {
-    "espresso": "ISSIQ",
-    "americano": "ISSIQ",
-    "cappuccino": "KO‘P TANLANADI",
-    "latte": "ISSIQ",
-    "iced-latte": "MUZLI",
-    "raf": "MAXSUS",
-}
 
 
 class RegistrationState(StatesGroup):
@@ -489,181 +476,16 @@ async def api_config(request: web.Request) -> web.Response:
         "telegram_payment_enabled": config is not None,
         "currency": config[1] if config else "UZS",
         "profile": profile_data,
-        "is_admin": authenticated_admin_id(init_data) is not None,
     })
 
 
-def authenticated_admin_id(init_data: str) -> int | None:
-    if not init_data:
-        return None
-    try:
-        telegram_user = validate_telegram_init_data(init_data)
-    except InvalidInitData:
-        return None
-    telegram_id = telegram_user.get("id")
-    if isinstance(telegram_id, bool) or not isinstance(telegram_id, int):
-        return None
-    return telegram_id if is_admin(DATABASE_PATH, telegram_id) else None
-
-
-def _admin_request_id(request: web.Request) -> int | web.Response:
-    telegram_id = authenticated_admin_id(
-        request.headers.get("X-Telegram-Init-Data", "")
-    )
-    if telegram_id is None:
-        return web.json_response(
-            {"ok": False, "error": "Admin access required."}, status=403
-        )
-    return telegram_id
-
-
-async def _admin_product_form(
-    request: web.Request,
-    *,
-    image_required: bool,
-) -> tuple[dict[str, Any], bytes | None, str | None]:
-    form = await request.post()
-    name = str(form.get("name", "")).strip()
-    description = str(form.get("description", "")).strip()
-    category = str(form.get("category", "other"))
-    if not 1 <= len(name) <= 100:
-        raise ValueError("Mahsulot nomi 1 dan 100 belgigacha bo‘lsin.")
-    if len(description) > 1000:
-        raise ValueError("Tavsif 1000 belgidan oshmasin.")
-    if category not in {"hot", "cold", "other"}:
-        raise ValueError("Mahsulot kategoriyasini tanlang.")
-    try:
-        price = int(str(form.get("price", "")))
-    except ValueError as exc:
-        raise ValueError("Narx musbat butun son bo‘lishi kerak.") from exc
-    if price <= 0:
-        raise ValueError("Narx musbat butun son bo‘lishi kerak.")
-
-    image_field = form.get("image")
-    has_image = image_field is not None and bool(getattr(image_field, "filename", ""))
-    if image_required and not has_image:
-        raise ValueError("Mahsulot rasmini tanlang.")
-    image_bytes: bytes | None = None
-    image_suffix: str | None = None
-    if has_image:
-        suffix_by_type = {
-            "image/jpeg": ".jpg",
-            "image/png": ".png",
-            "image/webp": ".webp",
-        }
-        image_suffix = suffix_by_type.get(str(getattr(image_field, "content_type", "")).lower())
-        if image_suffix is None:
-            raise ValueError("JPEG, PNG yoki WebP rasm yuklang.")
-        image_file = getattr(image_field, "file", None)
-        if image_file is None:
-            raise ValueError("Rasm faylini o‘qib bo‘lmadi.")
-        image_bytes = await asyncio.to_thread(image_file.read, 5 * 1024 * 1024 + 1)
-        signatures = {
-            ".jpg": image_bytes.startswith(b"\xff\xd8\xff"),
-            ".png": image_bytes.startswith(b"\x89PNG\r\n\x1a\n"),
-            ".webp": image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP",
-        }
-        if len(image_bytes) > 5 * 1024 * 1024 or not image_bytes or not signatures[image_suffix]:
-            raise ValueError("Rasm 5 MB dan kichik, haqiqiy JPEG, PNG yoki WebP bo‘lishi kerak.")
-    return {
-        "name": name,
-        "price": price,
-        "description": description,
-        "category": category,
-        "is_available": str(form.get("is_available", "true")).lower() == "true",
-        "remove_image": str(form.get("remove_image", "false")).lower() == "true",
-    }, image_bytes, image_suffix
-
-
-async def _save_admin_product_image(image_bytes: bytes, suffix: str) -> str:
-    products_directory = ROOT / "webapp" / "products"
-    products_directory.mkdir(parents=True, exist_ok=True)
-    filename = f"coffee-{uuid.uuid4().hex}{suffix}"
-    await asyncio.to_thread((products_directory / filename).write_bytes, image_bytes)
-    return f"/assets/products/{filename}"
-
-
-async def api_admin_create_product(request: web.Request) -> web.Response:
-    admin_id = _admin_request_id(request)
-    if isinstance(admin_id, web.Response):
-        return admin_id
-    try:
-        fields, image_bytes, image_suffix = await _admin_product_form(
-            request, image_required=True
-        )
-        if image_bytes is None or image_suffix is None:
-            raise ValueError("Mahsulot rasmini tanlang.")
-        image_ref = await _save_admin_product_image(image_bytes, image_suffix)
-        product_id = create_product(
-            DATABASE_PATH,
-            str(fields["name"]),
-            cast(int, fields["price"]),
-            str(fields["description"]),
-            image_ref,
-            admin_id,
-            str(fields["category"]),
-        )
-        if not cast(bool, fields["is_available"]):
-            set_product_availability(DATABASE_PATH, product_id, False)
-        return web.json_response({"ok": True, "product_id": product_id}, status=201)
-    except (ValueError, web.HTTPRequestEntityTooLarge) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
-
-
-async def api_admin_update_product(request: web.Request) -> web.Response:
-    admin_id = _admin_request_id(request)
-    if isinstance(admin_id, web.Response):
-        return admin_id
-    product_id = request.match_info["product_id"]
-    if product_id not in get_products(DATABASE_PATH, active_only=True, available_only=False):
-        return web.json_response({"ok": False, "error": "Mahsulot topilmadi."}, status=404)
-    try:
-        fields, image_bytes, image_suffix = await _admin_product_form(
-            request, image_required=False
-        )
-        for field in ("name", "price", "description", "category"):
-            if not update_product(DATABASE_PATH, product_id, field, fields[field]):
-                raise ValueError("Mahsulot yangilanmadi. Qayta urinib ko‘ring.")
-        if image_bytes is not None and image_suffix is not None:
-            image_ref = await _save_admin_product_image(image_bytes, image_suffix)
-            if not update_product(DATABASE_PATH, product_id, "photo_file_id", image_ref):
-                raise ValueError("Mahsulot rasmi yangilanmadi.")
-        elif cast(bool, fields["remove_image"]):
-            if not update_product(DATABASE_PATH, product_id, "photo_file_id", ""):
-                raise ValueError("Mahsulot rasmini olib tashlab bo‘lmadi.")
-        set_product_availability(
-            DATABASE_PATH, product_id, cast(bool, fields["is_available"])
-        )
-        return web.json_response({"ok": True, "product_id": product_id})
-    except (ValueError, web.HTTPRequestEntityTooLarge) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
-
-
-async def api_admin_delete_product(request: web.Request) -> web.Response:
-    admin_id = _admin_request_id(request)
-    if isinstance(admin_id, web.Response):
-        return admin_id
-    product_id = request.match_info["product_id"]
-    if not deactivate_product(DATABASE_PATH, product_id):
-        return web.json_response({"ok": False, "error": "Mahsulot topilmadi."}, status=404)
-    return web.json_response({"ok": True, "product_id": product_id})
-
-
 async def api_products(request: web.Request) -> web.Response:
-    admin_session = authenticated_admin_id(
-        getattr(request, "headers", {}).get("X-Telegram-Init-Data", "")
-    ) is not None
-    show_all = admin_session and getattr(request, "query", {}).get("all") == "1"
-    products = get_products(
-        DATABASE_PATH,
-        active_only=not show_all,
-        available_only=not show_all,
-    )
+    products = get_products(DATABASE_PATH)
     response_products: list[dict[str, object]] = []
     for product_id, product in products.items():
         photo = str(product.get("photo_file_id", ""))
         default_image = PRODUCTS[product_id]["image"] if product_id in PRODUCTS else ""
-        image = photo if photo.startswith(("https://", "/assets/")) else (
+        image = photo if photo.startswith("https://") else (
             f"/api/products/{product_id}/image" if photo else default_image
         )
         response_products.append({
@@ -673,11 +495,6 @@ async def api_products(request: web.Request) -> web.Response:
             "description": str(product.get("description", "")),
             "image": image,
             "is_available": bool(product.get("is_available", True)),
-            "category": str(product.get("category", "other")),
-            "label": PRODUCT_LABELS.get(
-                product_id,
-                "MUZLI" if product.get("category") == "cold" else "ISSIQ" if product.get("category") == "hot" else "YANGI",
-            ),
         })
     return web.json_response({"products": response_products})
 
@@ -780,7 +597,7 @@ async def main() -> None:
         telegram_payments_router,
     )
 
-    app = web.Application(client_max_size=5 * 1024 * 1024 + 512 * 1024)
+    app = web.Application()
     app["bot"] = bot
     app["service_name"] = "coffee_bot"
     app["index_path"] = ROOT / "webapp" / "index.html"
@@ -788,9 +605,6 @@ async def main() -> None:
     app.router.add_get("/api/config", api_config)
     app.router.add_get("/api/products", api_products)
     app.router.add_get("/api/products/{product_id}/image", api_product_image)
-    app.router.add_post("/api/admin/products", api_admin_create_product)
-    app.router.add_put("/api/admin/products/{product_id}", api_admin_update_product)
-    app.router.add_delete("/api/admin/products/{product_id}", api_admin_delete_product)
     app.router.add_post("/api/orders", api_create_order)
     app.router.add_static("/assets/", ROOT / "webapp", show_index=False)
     app.router.add_get("/", index)

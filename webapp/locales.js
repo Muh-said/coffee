@@ -53,14 +53,6 @@ window.APP_LOCALES = {
       locationUnsupported: "此设备无法获取位置。", locationFinding: "正在获取位置…", locationSaved: "配送位置已保存。", locationFailed: "无法获取位置，请检查权限后重试。", telegramOnly: "请在 Telegram 中打开应用并下单。", locationRequired: "配送前请先发送您的位置。", orderTooLarge: "订单内容过大。", sending: "正在发送…", sendFailed: "订单发送失败。", submitFailed: "订单发送失败。", orderAccepted: "订单已接收！", orderNumber: "订单已接收！编号：#{id}。合计：{total}。", invoiceSent: " Telegram 付款单已发送。", invoiceMissing: " 付款单未发送，请联系管理员。", copyCard: "复制银行卡号", cardCopied: "银行卡号已复制。", copyCardManual: "请手动复制号码。", noName: "请填写必填项。", badPhone: "请输入有效的电话号码。", switchToLight: "切换浅色主题", switchToDark: "切换深色主题",
     },
   },
-  uiStrings: {
-    searchLabel: { "uz-Cyrl": "Қаҳва номи", uz: "Qahva nomi", ru: "Название кофе", en: "Coffee name", zh: "咖啡名称" },
-    searchPlaceholder: { "uz-Cyrl": "Қаҳва номини қидиринг", uz: "Qahva nomini qidiring", ru: "Найдите кофе", en: "Search coffee", zh: "搜索咖啡" },
-    search: { "uz-Cyrl": "Қидириш", uz: "Qidirish", ru: "Найти", en: "Search", zh: "搜索" },
-    noResults: { "uz-Cyrl": "Бундай ичимлик топилмади.", uz: "Bunday ichimlik topilmadi.", ru: "Напитки не найдены.", en: "No drinks found.", zh: "未找到饮品。" },
-    viewDetails: { "uz-Cyrl": "{name} тафсилотларини очиш", uz: "{name} tafsilotlarini ochish", ru: "Подробнее: {name}", en: "View details for {name}", zh: "查看{name}详情" },
-    drinksLabel: { "uz-Cyrl": "ичимлик", uz: "ichimlik", ru: "напитков", en: "drinks", zh: "款饮品" },
-  },
   products: {
     espresso: { name: { uz: "Espresso", "uz-Cyrl": "Эспрессо", ru: "Эспрессо", en: "Espresso", zh: "浓缩咖啡" }, description: { uz: "Kuchli ta'm, sof qahva. 30 ml.", "uz-Cyrl": "Кучли таъм, соф қаҳва. 30 мл.", ru: "Насыщенный вкус и чистый кофе. 30 мл.", en: "Bold flavor, pure coffee. 30 ml.", zh: "浓郁纯正的咖啡风味。30 毫升。" }, label: { uz: "ISSIQ", "uz-Cyrl": "ИССИҚ", ru: "ГОРЯЧИЙ", en: "HOT", zh: "热饮" } },
     americano: { name: { uz: "Americano", "uz-Cyrl": "Американо", ru: "Американо", en: "Americano", zh: "美式咖啡" }, description: { uz: "Espresso va qaynoq suv. 200 ml.", "uz-Cyrl": "Эспрессо ва қайноқ сув. 200 мл.", ru: "Эспрессо и горячая вода. 200 мл.", en: "Espresso with hot water. 200 ml.", zh: "浓缩咖啡加热水。200 毫升。" }, label: { uz: "ISSIQ", "uz-Cyrl": "ИССИҚ", ru: "ГОРЯЧИЙ", en: "HOT", zh: "热饮" } },
